@@ -1,0 +1,485 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Live2DStage } from './modules/live2d/Live2DStage.tsx';
+import { ChatPanel } from './modules/chat/ChatPanel.tsx';
+import {
+  defaultAvatarId,
+  getAvatar,
+  listAvatars,
+} from './modules/live2d/avatarManifest.ts';
+import type { StageTransform } from './modules/live2d/live2dEngine.ts';
+import { inferExpression, volumeToMouthOpen } from './modules/live2d/expressionController.ts';
+import {
+  connectWebSocket,
+  sendBinary,
+  sendJson,
+  closeWs,
+} from './modules/media/useWebSocket.ts';
+import {
+  startAudioCapture,
+  stopAudioCapture,
+  playAudioChunk,
+  stopPlayback,
+} from './modules/media/useAudioCapture.ts';
+import {
+  startVisionCapture,
+  stopVisionCapture,
+} from './modules/media/useVisionCapture.ts';
+
+export type RealtimeMessage = {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  type: 'user_subtitle' | 'ai_subtitle' | 'ai_subtitle_complete' | 'system';
+  turnId?: string;
+  grammarCorrection?: string;
+  pronunciationScore?: string;
+  isStreaming?: boolean;
+};
+
+type GenericRealtimeInboundMessage = {
+  type: string;
+  text?: string;
+  turnId?: string;
+  suggestedGrade?: string;
+  accuracyGrade?: string;
+  fluencyGrade?: string;
+  completionGrade?: string;
+};
+
+type RealtimeConfig = {
+  lang: 'en' | 'zh';
+  role: string;
+  vision: 'on' | 'off';
+};
+
+const DEFAULT_REALTIME_CONFIG: RealtimeConfig = {
+  lang: 'en',
+  role: 'English Coach',
+  vision: 'off',
+};
+
+function formatPronunciationScore(msg: {
+  suggestedGrade?: string;
+  accuracyGrade?: string;
+  fluencyGrade?: string;
+  completionGrade?: string;
+}) {
+  return `总评 ${msg.suggestedGrade ?? '-'} / 准确度 ${msg.accuracyGrade ?? '-'} / 流利度 ${msg.fluencyGrade ?? '-'} / 完整度 ${msg.completionGrade ?? '-'}`;
+}
+
+function appendSystemMessage(setMessages: React.Dispatch<React.SetStateAction<RealtimeMessage[]>>, content: string) {
+  setMessages((prev) => [...prev, {
+    id: crypto.randomUUID(),
+    role: 'system',
+    type: 'system',
+    content,
+  }]);
+}
+
+function applyRealtimeMessage(prev: RealtimeMessage[], msg: GenericRealtimeInboundMessage): RealtimeMessage[] {
+  if (msg.type === 'ai_subtitle') {
+    const text = typeof msg.text === 'string' ? msg.text : '';
+    const last = prev[prev.length - 1];
+    if (last?.role === 'assistant') {
+      const updatedLast: RealtimeMessage = {
+        ...last,
+        type: 'ai_subtitle',
+        isStreaming: true,
+        content: `${last.content}${text}`,
+      };
+      return [...prev.slice(0, -1), updatedLast];
+    }
+    return [...prev, {
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      type: 'ai_subtitle',
+      content: text,
+      isStreaming: true,
+    }];
+  }
+
+  if (msg.type === 'ai_subtitle_complete') {
+    const text = typeof msg.text === 'string' ? msg.text : '';
+    const last = prev[prev.length - 1];
+    if (last?.role === 'assistant') {
+      const updatedLast: RealtimeMessage = {
+        ...last,
+        type: 'ai_subtitle_complete',
+        isStreaming: false,
+        content: text,
+      };
+      return [...prev.slice(0, -1), updatedLast];
+    }
+    return [...prev, {
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      type: 'ai_subtitle_complete',
+      content: text,
+      isStreaming: false,
+    }];
+  }
+
+  if (msg.type === 'user_subtitle') {
+    return [...prev, {
+      id: msg.turnId || crypto.randomUUID(),
+      turnId: msg.turnId,
+      role: 'user',
+      type: 'user_subtitle',
+      content: typeof msg.text === 'string' ? msg.text : '',
+      grammarCorrection: '',
+      pronunciationScore: '',
+    }];
+  }
+
+  if (msg.type === 'grammar_correction' && msg.turnId) {
+    return prev.map((item) => (
+      item.turnId === msg.turnId
+        ? { ...item, grammarCorrection: typeof msg.text === 'string' ? msg.text : '' }
+        : item
+    ));
+  }
+
+  if (msg.type === 'pronunciation_score' && msg.turnId) {
+    const scoreText = formatPronunciationScore({
+      suggestedGrade: msg.suggestedGrade,
+      accuracyGrade: msg.accuracyGrade,
+      fluencyGrade: msg.fluencyGrade,
+      completionGrade: msg.completionGrade,
+    });
+    return prev.map((item) => (
+      item.turnId === msg.turnId
+        ? { ...item, pronunciationScore: scoreText }
+        : item
+    ));
+  }
+
+  if (typeof msg.text === 'string' && msg.text) {
+    return [...prev, {
+      id: crypto.randomUUID(),
+      role: 'system',
+      type: 'system',
+      content: `[${msg.type}] ${msg.text}`,
+    }];
+  }
+
+  return prev;
+}
+
+function App() {
+  const [avatarId, setAvatarId] = useState(defaultAvatarId);
+  const avatar = getAvatar(avatarId);
+  const [transform, setTransform] = useState<StageTransform>(avatar.transformDefaults);
+  const [messages, setMessages] = useState<RealtimeMessage[]>([]);
+  const [expressionId, setExpressionId] = useState('neutral');
+  const [expressionFile, setExpressionFile] = useState('');
+  const [mouthOpen, setMouthOpen] = useState(0);
+  const [realtimeConfig, setRealtimeConfig] = useState<RealtimeConfig>(DEFAULT_REALTIME_CONFIG);
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [isCalling, setIsCalling] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [visionOn, setVisionOn] = useState(false);
+  const [visionThreshold, setVisionThreshold] = useState(0.9);
+  const manualStopRef = useRef(false);
+
+  useEffect(() => {
+    setTransform(avatar.transformDefaults);
+    setExpressionId('neutral');
+    setExpressionFile('');
+  }, [avatarId, avatar.transformDefaults]);
+
+  function cleanupCallState() {
+    stopAudioCapture();
+    stopPlayback();
+    if (videoRef.current) {
+      stopVisionCapture(videoRef.current);
+    }
+    setVisionOn(false);
+    setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
+    setIsCalling(false);
+    setIsConnecting(false);
+    setWsConnected(false);
+    setMouthOpen(0);
+    wsRef.current = null;
+  }
+
+  function sendRealtimeConfig(ws: WebSocket | null) {
+    sendJson(ws, {
+      type: 'config',
+      lang: realtimeConfig.lang,
+      role: realtimeConfig.role,
+      vision: realtimeConfig.vision,
+    });
+  }
+
+  useEffect(() => {
+    if (wsConnected && wsRef.current) {
+      sendRealtimeConfig(wsRef.current);
+    }
+  }, [realtimeConfig, wsConnected]);
+
+  const callStatusText = useMemo(() => {
+    if (isConnecting) return '连接中';
+    if (isCalling) return '通话中';
+    if (wsConnected) return '已连接';
+    return '未连接';
+  }, [isCalling, isConnecting, wsConnected]);
+
+  async function updateExpressionFromText(text: string) {
+    if (!text.trim()) return;
+    const expr = await inferExpression(avatar, text);
+    setExpressionId(expr.id);
+    setExpressionFile(expr.file);
+  }
+
+  async function startCall() {
+    if (isCalling || isConnecting) return;
+
+    manualStopRef.current = false;
+    setIsConnecting(true);
+    setMessages([]);
+
+    const ws = connectWebSocket('/ws/bailian', {
+      onOpen: () => {
+        setWsConnected(true);
+        sendRealtimeConfig(ws);
+        sendJson(ws, { type: 'start' });
+        setIsCalling(true);
+        setIsConnecting(false);
+      },
+      onClose: () => {
+        const wasUnexpected = !manualStopRef.current;
+        cleanupCallState();
+        if (wasUnexpected) {
+          appendSystemMessage(setMessages, '实时通话已断开');
+        }
+        manualStopRef.current = false;
+      },
+      onError: () => {
+        appendSystemMessage(setMessages, 'WebSocket 连接异常');
+      },
+      onAudio: (data) => {
+        playAudioChunk(data, {
+          onVolume: (vol) => setMouthOpen(volumeToMouthOpen(vol)),
+        });
+      },
+      onMessage: (msg) => {
+        const nextMsg = msg as GenericRealtimeInboundMessage;
+        setMessages((prev) => applyRealtimeMessage(prev, nextMsg));
+
+        if ((nextMsg.type === 'ai_subtitle' || nextMsg.type === 'ai_subtitle_complete') && typeof nextMsg.text === 'string') {
+          void updateExpressionFromText(nextMsg.text);
+        }
+      },
+    });
+
+    wsRef.current = ws;
+
+    try {
+      await startAudioCapture({
+        onAudioData: (buffer) => sendBinary(wsRef.current, buffer),
+      });
+    } catch (error) {
+      console.error(error);
+      appendSystemMessage(setMessages, '无法获取麦克风权限或启动语音采集');
+      manualStopRef.current = true;
+      closeWs(wsRef.current);
+      cleanupCallState();
+    }
+  }
+
+  function stopCall() {
+    if (!wsRef.current && !isCalling && !isConnecting) return;
+
+    manualStopRef.current = true;
+    if (videoRef.current) {
+      stopVisionCapture(videoRef.current);
+    }
+    setVisionOn(false);
+    setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
+
+    sendJson(wsRef.current, { type: 'config', lang: realtimeConfig.lang, role: realtimeConfig.role, vision: 'off' });
+    sendJson(wsRef.current, { type: 'finish' });
+    closeWs(wsRef.current);
+
+    stopAudioCapture();
+    stopPlayback();
+    setIsCalling(false);
+    setIsConnecting(false);
+    setWsConnected(false);
+    setMouthOpen(0);
+    wsRef.current = null;
+  }
+
+  function toggleVision() {
+    if (!videoRef.current || !wsRef.current || !wsConnected) return;
+
+    if (visionOn) {
+      stopVisionCapture(videoRef.current);
+      setVisionOn(false);
+      setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
+      sendJson(wsRef.current, {
+        type: 'config',
+        lang: realtimeConfig.lang,
+        role: realtimeConfig.role,
+        vision: 'off',
+      });
+      return;
+    }
+
+    void startVisionCapture(
+      videoRef.current,
+      (base64) => {
+        sendJson(wsRef.current, { type: 'screenshot', image: base64 });
+      },
+      { similarityThreshold: visionThreshold },
+    ).then(() => {
+      setVisionOn(true);
+      setRealtimeConfig((prev) => ({ ...prev, vision: 'on' }));
+      sendJson(wsRef.current, {
+        type: 'config',
+        lang: realtimeConfig.lang,
+        role: realtimeConfig.role,
+        vision: 'on',
+      });
+    }).catch((error) => {
+      console.error(error);
+      appendSystemMessage(setMessages, '无法获取摄像头权限');
+      setVisionOn(false);
+      setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
+    });
+  }
+
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) 360px',
+        height: '100vh',
+        overflow: 'hidden',
+        background: '#111',
+        color: '#eee',
+        fontFamily: 'system-ui, sans-serif',
+      }}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, padding: 16, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap', flex: '0 0 auto' }}>
+          <select
+            value={avatarId}
+            onChange={(e) => setAvatarId(e.target.value)}
+            style={{
+              padding: '8px 12px',
+              borderRadius: 10,
+              border: '1px solid rgba(255,255,255,0.15)',
+              background: 'rgba(255,255,255,0.05)',
+              color: '#eee',
+              fontSize: 14,
+            }}
+          >
+            {listAvatars().map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#ccc' }}>
+            语言
+            <select
+              value={realtimeConfig.lang}
+              onChange={(e) => setRealtimeConfig((prev) => ({ ...prev, lang: e.target.value as RealtimeConfig['lang'] }))}
+              style={{
+                padding: '8px 10px',
+                borderRadius: 10,
+                border: '1px solid rgba(255,255,255,0.15)',
+                background: 'rgba(255,255,255,0.05)',
+                color: '#eee',
+                fontSize: 13,
+              }}
+            >
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#ccc' }}>
+            角色
+            <input
+              value={realtimeConfig.role}
+              onChange={(e) => setRealtimeConfig((prev) => ({ ...prev, role: e.target.value }))}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                border: '1px solid rgba(255,255,255,0.15)',
+                background: 'rgba(255,255,255,0.05)',
+                color: '#eee',
+                fontSize: 13,
+              }}
+            />
+          </label>
+        </div>
+
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <Live2DStage
+            avatar={avatar}
+            expressionId={expressionId}
+            expressionFile={expressionFile}
+            mouthOpen={mouthOpen}
+            transform={transform}
+            onTransformChange={setTransform}
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'center', flexWrap: 'wrap', flex: '0 0 auto' }}>
+          {!isCalling ? (
+            <button
+              onClick={startCall}
+              disabled={isConnecting}
+              style={{
+                padding: '10px 24px',
+                borderRadius: 20,
+                border: 0,
+                background: 'linear-gradient(135deg, #667eea, #764ba2)',
+                color: '#fff',
+                cursor: isConnecting ? 'progress' : 'pointer',
+                opacity: isConnecting ? 0.7 : 1,
+                fontSize: 14,
+              }}
+            >
+              {isConnecting ? '连接中...' : '开始通话'}
+            </button>
+          ) : (
+            <button onClick={stopCall} style={{ padding: '10px 24px', borderRadius: 20, border: 0, background: 'linear-gradient(135deg, #f093fb, #f5576c)', color: '#fff', cursor: 'pointer', fontSize: 14 }}>结束通话</button>
+          )}
+          {isCalling && (
+            <>
+              <button onClick={toggleVision} style={{ padding: '10px 24px', borderRadius: 20, border: 0, background: visionOn ? 'linear-gradient(135deg, #fa709a, #fee140)' : 'linear-gradient(135deg, #43e97b, #38f9d7)', color: '#111', cursor: 'pointer', fontSize: 14 }}>
+                {visionOn ? '关闭视觉' : '开启视觉'}
+              </button>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#bbb' }}>
+                相似阈值 {visionThreshold.toFixed(2)}
+                <input
+                  type="range"
+                  min="0.5"
+                  max="0.99"
+                  step="0.01"
+                  value={visionThreshold}
+                  onChange={(e) => setVisionThreshold(Number(e.target.value))}
+                />
+              </label>
+            </>
+          )}
+          <span style={{ fontSize: 12, color: wsConnected ? '#4a4' : '#666' }}>
+            {callStatusText}
+          </span>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden', borderLeft: '1px solid rgba(255,255,255,0.08)', background: 'rgba(20,22,28,0.9)' }}>
+        <ChatPanel messages={messages} />
+      </div>
+    </div>
+  );
+}
+
+export default App;
