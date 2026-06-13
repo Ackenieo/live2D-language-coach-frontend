@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Live2DStage } from './modules/live2d/Live2DStage.tsx';
 import { ChatPanel } from './modules/chat/ChatPanel.tsx';
+import { LoginPage } from './modules/auth/LoginPage.tsx';
+import { getStoredAuth, getAccessToken, logout as doLogout } from './lib/auth.ts';
+import type { AuthTokens } from './lib/auth.ts';
 import {
   defaultAvatarId,
   getAvatar,
@@ -40,6 +43,8 @@ type GenericRealtimeInboundMessage = {
   type: string;
   text?: string;
   turnId?: string;
+  sessionId?: string;
+  reconnect?: boolean;
   suggestedGrade?: string;
   accuracyGrade?: string;
   fluencyGrade?: string;
@@ -79,6 +84,11 @@ function appendSystemMessage(setMessages: React.Dispatch<React.SetStateAction<Re
 }
 
 function applyRealtimeMessage(prev: RealtimeMessage[], msg: GenericRealtimeInboundMessage): RealtimeMessage[] {
+  // 生命周期消息：不加入消息列表
+  if (msg.type === 'connected' || msg.type === 'reconnected' || msg.type === 'config_updated') {
+    return prev;
+  }
+
   if (msg.type === 'ai_subtitle') {
     const text = typeof msg.text === 'string' ? msg.text : '';
     const last = prev[prev.length - 1];
@@ -168,6 +178,33 @@ function applyRealtimeMessage(prev: RealtimeMessage[], msg: GenericRealtimeInbou
 }
 
 function App() {
+  // ---- auth ----
+  const [auth, setAuth] = useState<AuthTokens | null>(() => getStoredAuth());
+  const [isLoggedIn, setIsLoggedIn] = useState(() => !!getStoredAuth()?.accessToken);
+  const sessionIdRef = useRef<string | null>(null);
+
+  function handleLogin(tokens: AuthTokens) {
+    setAuth(tokens);
+    setIsLoggedIn(true);
+  }
+
+  const handleLogout = useCallback(() => {
+    if (wsRef.current) {
+      try { sendJson(wsRef.current, { type: 'finish' }); } catch { /* ignore */ }
+      closeWs(wsRef.current);
+    }
+    stopAudioCapture();
+    stopPlayback();
+    if (videoRef.current) stopVisionCapture(videoRef.current);
+    setVisionOn(false);
+    setCallStatus('idle');
+    doLogout();
+    setAuth(null);
+    setIsLoggedIn(false);
+    sessionIdRef.current = null;
+  }, []);
+
+  // ---- avatar / live2D ----
   const [avatarId, setAvatarId] = useState(defaultAvatarId);
   const avatar = getAvatar(avatarId);
   const [transform, setTransform] = useState<StageTransform>(avatar.transformDefaults);
@@ -240,6 +277,13 @@ function App() {
   async function startCall() {
     if (isCalling || isConnecting) return;
 
+    const token = getAccessToken();
+    if (!token) {
+      appendSystemMessage(setMessages, '登录已过期，请重新登录');
+      handleLogout();
+      return;
+    }
+
     manualStopRef.current = false;
     setCallStatus('connecting');
     setMessages([]);
@@ -272,13 +316,21 @@ function App() {
       },
       onMessage: (msg) => {
         const nextMsg = msg as GenericRealtimeInboundMessage;
+
+        // 处理生命周期消息
+        if (nextMsg.type === 'connected' || nextMsg.type === 'reconnected') {
+          if (nextMsg.sessionId) {
+            sessionIdRef.current = nextMsg.sessionId;
+          }
+        }
+
         setMessages((prev) => applyRealtimeMessage(prev, nextMsg));
 
         if ((nextMsg.type === 'ai_subtitle' || nextMsg.type === 'ai_subtitle_complete') && typeof nextMsg.text === 'string') {
           void updateExpressionFromText(nextMsg.text);
         }
       },
-    });
+    }, token);
 
     wsRef.current = ws;
 
@@ -347,6 +399,11 @@ function App() {
     });
   }
 
+  // ---- render ----
+  if (!isLoggedIn) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
   return (
     <div
       style={{
@@ -412,6 +469,23 @@ function App() {
               }}
             />
           </label>
+
+          <button
+            onClick={handleLogout}
+            title={auth?.phone ?? ''}
+            style={{
+              marginLeft: 'auto',
+              padding: '6px 14px',
+              borderRadius: 8,
+              border: '1px solid rgba(255,255,255,0.12)',
+              background: 'rgba(255,255,255,0.05)',
+              color: '#999',
+              cursor: 'pointer',
+              fontSize: 12,
+            }}
+          >
+            退出登录
+          </button>
         </div>
 
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

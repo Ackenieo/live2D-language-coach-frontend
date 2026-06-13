@@ -14,9 +14,12 @@ type WsCallbacks = {
   onError?: (e: Event) => void;
 };
 
-export function connectWebSocket(path: string, callbacks: WsCallbacks): WebSocket {
+export function connectWebSocket(path: string, callbacks: WsCallbacks, token?: string): WebSocket {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = `${protocol}//${window.location.host}${path}`;
+  let url = `${protocol}//${window.location.host}${path}`;
+  if (token) {
+    url += `?token=${encodeURIComponent(token)}`;
+  }
   const socket = new WebSocket(url);
   socket.binaryType = 'arraybuffer';
 
