@@ -547,6 +547,9 @@ function App() {
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden', borderLeft: '1px solid rgba(255,255,255,0.08)', background: 'rgba(20,22,28,0.9)' }}>
         <ChatPanel messages={messages} />
       </div>
+
+      {/* 隐藏的 video 元素，用于摄像头视觉采集 */}
+      <video ref={videoRef} autoPlay playsInline muted style={{ display: 'none' }} />
     </div>
   );
 }
