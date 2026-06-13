@@ -52,6 +52,8 @@ type RealtimeConfig = {
   vision: 'on' | 'off';
 };
 
+type CallStatus = 'idle' | 'connecting' | 'connected' | 'calling' | 'error';
+
 const DEFAULT_REALTIME_CONFIG: RealtimeConfig = {
   lang: 'en',
   role: 'English Coach',
@@ -106,7 +108,7 @@ function applyRealtimeMessage(prev: RealtimeMessage[], msg: GenericRealtimeInbou
         ...last,
         type: 'ai_subtitle_complete',
         isStreaming: false,
-        content: text,
+        content: text || last.content,
       };
       return [...prev.slice(0, -1), updatedLast];
     }
@@ -177,12 +179,14 @@ function App() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [wsConnected, setWsConnected] = useState(false);
-  const [isCalling, setIsCalling] = useState(false);
-  const [isConnecting, setIsConnecting] = useState(false);
+  const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [visionOn, setVisionOn] = useState(false);
   const [visionThreshold, setVisionThreshold] = useState(0.9);
   const manualStopRef = useRef(false);
+
+  const wsConnected = callStatus === 'connected' || callStatus === 'calling';
+  const isCalling = callStatus === 'calling';
+  const isConnecting = callStatus === 'connecting';
 
   useEffect(() => {
     setTransform(avatar.transformDefaults);
@@ -190,7 +194,7 @@ function App() {
     setExpressionFile('');
   }, [avatarId, avatar.transformDefaults]);
 
-  function cleanupCallState() {
+  function cleanupCallState(nextStatus: CallStatus = 'idle') {
     stopAudioCapture();
     stopPlayback();
     if (videoRef.current) {
@@ -198,19 +202,17 @@ function App() {
     }
     setVisionOn(false);
     setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
-    setIsCalling(false);
-    setIsConnecting(false);
-    setWsConnected(false);
+    setCallStatus(nextStatus);
     setMouthOpen(0);
     wsRef.current = null;
   }
 
-  function sendRealtimeConfig(ws: WebSocket | null) {
+  function sendRealtimeConfig(ws: WebSocket | null, config: RealtimeConfig = realtimeConfig) {
     sendJson(ws, {
       type: 'config',
-      lang: realtimeConfig.lang,
-      role: realtimeConfig.role,
-      vision: realtimeConfig.vision,
+      lang: config.lang,
+      role: config.role,
+      vision: config.vision,
     });
   }
 
@@ -221,11 +223,12 @@ function App() {
   }, [realtimeConfig, wsConnected]);
 
   const callStatusText = useMemo(() => {
-    if (isConnecting) return '连接中';
-    if (isCalling) return '通话中';
-    if (wsConnected) return '已连接';
+    if (callStatus === 'connecting') return '连接中';
+    if (callStatus === 'calling') return '通话中';
+    if (callStatus === 'connected') return '已连接';
+    if (callStatus === 'error') return '连接异常';
     return '未连接';
-  }, [isCalling, isConnecting, wsConnected]);
+  }, [callStatus]);
 
   async function updateExpressionFromText(text: string) {
     if (!text.trim()) return;
@@ -238,31 +241,33 @@ function App() {
     if (isCalling || isConnecting) return;
 
     manualStopRef.current = false;
-    setIsConnecting(true);
+    setCallStatus('connecting');
     setMessages([]);
+    setMouthOpen(0);
 
     const ws = connectWebSocket('/ws/bailian', {
       onOpen: () => {
-        setWsConnected(true);
+        wsRef.current = ws;
+        setCallStatus('connected');
         sendRealtimeConfig(ws);
         sendJson(ws, { type: 'start' });
-        setIsCalling(true);
-        setIsConnecting(false);
+        setCallStatus('calling');
       },
       onClose: () => {
         const wasUnexpected = !manualStopRef.current;
-        cleanupCallState();
+        cleanupCallState(wasUnexpected ? 'error' : 'idle');
         if (wasUnexpected) {
           appendSystemMessage(setMessages, '实时通话已断开');
         }
         manualStopRef.current = false;
       },
       onError: () => {
+        setCallStatus('error');
         appendSystemMessage(setMessages, 'WebSocket 连接异常');
       },
       onAudio: (data) => {
         playAudioChunk(data, {
-          onVolume: (vol) => setMouthOpen(volumeToMouthOpen(vol)),
+          onVolume: (vol) => setMouthOpen(volumeToMouthOpen(vol * 255)),
         });
       },
       onMessage: (msg) => {
@@ -286,7 +291,7 @@ function App() {
       appendSystemMessage(setMessages, '无法获取麦克风权限或启动语音采集');
       manualStopRef.current = true;
       closeWs(wsRef.current);
-      cleanupCallState();
+      cleanupCallState('error');
     }
   }
 
@@ -306,9 +311,7 @@ function App() {
 
     stopAudioCapture();
     stopPlayback();
-    setIsCalling(false);
-    setIsConnecting(false);
-    setWsConnected(false);
+    setCallStatus('idle');
     setMouthOpen(0);
     wsRef.current = null;
   }
@@ -319,13 +322,9 @@ function App() {
     if (visionOn) {
       stopVisionCapture(videoRef.current);
       setVisionOn(false);
-      setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
-      sendJson(wsRef.current, {
-        type: 'config',
-        lang: realtimeConfig.lang,
-        role: realtimeConfig.role,
-        vision: 'off',
-      });
+      const nextConfig = { ...realtimeConfig, vision: 'off' as const };
+      setRealtimeConfig(nextConfig);
+      sendRealtimeConfig(wsRef.current, nextConfig);
       return;
     }
 
@@ -337,13 +336,9 @@ function App() {
       { similarityThreshold: visionThreshold },
     ).then(() => {
       setVisionOn(true);
-      setRealtimeConfig((prev) => ({ ...prev, vision: 'on' }));
-      sendJson(wsRef.current, {
-        type: 'config',
-        lang: realtimeConfig.lang,
-        role: realtimeConfig.role,
-        vision: 'on',
-      });
+      const nextConfig = { ...realtimeConfig, vision: 'on' as const };
+      setRealtimeConfig(nextConfig);
+      sendRealtimeConfig(wsRef.current, nextConfig);
     }).catch((error) => {
       console.error(error);
       appendSystemMessage(setMessages, '无法获取摄像头权限');
@@ -469,7 +464,7 @@ function App() {
               </label>
             </>
           )}
-          <span style={{ fontSize: 12, color: wsConnected ? '#4a4' : '#666' }}>
+          <span style={{ fontSize: 12, color: wsConnected ? '#4a4' : callStatus === 'error' ? '#f88' : '#666' }}>
             {callStatusText}
           </span>
         </div>

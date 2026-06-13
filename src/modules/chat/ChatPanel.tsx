@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { RealtimeMessage } from '../../App.tsx';
 
 type ChatPanelProps = {
@@ -38,6 +39,14 @@ function bubbleStyle(msg: RealtimeMessage) {
 }
 
 export function ChatPanel({ messages }: ChatPanelProps) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' }}>
       <div style={{ padding: '16px 16px 10px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
@@ -45,7 +54,7 @@ export function ChatPanel({ messages }: ChatPanelProps) {
         <div style={{ marginTop: 4, fontSize: 12, color: '#888' }}>展示语音识别、AI 回复、语法纠错与发音评分</div>
       </div>
 
-      <div style={{ flex: 1, overflow: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div ref={listRef} style={{ flex: 1, overflow: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         {messages.map((msg) => {
           const style = bubbleStyle(msg);
           return (
