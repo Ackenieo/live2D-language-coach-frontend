@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { TopNav } from '../components/TopNav.tsx';
 
@@ -29,9 +28,9 @@ export function WelcomePage() {
         </div>
 
         <div className="welcome-action">
-          <button className="primary-pill" type="button" onClick={() => navigate('/chat')}>
-            <span>开始对话</span>
-            <ArrowRight size={20} aria-hidden="true" />
+          <button className="start-talk-link" type="button" onClick={() => navigate('/chat')}>
+            <span>Start To Talk</span>
+            <span className="start-talk-arrow" aria-hidden="true">→</span>
           </button>
         </div>
       </section>
