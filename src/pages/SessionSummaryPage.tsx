@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { TopNav } from '../components/TopNav.tsx';
 import { isAuthRequiredError } from '../lib/api.ts';
-import { fetchSessionReport, formatDuration } from '../lib/session.ts';
+import { fetchSessionReport } from '../lib/session.ts';
 import type { SessionSummary } from '../types/session.ts';
 
 function SummaryCard({
@@ -55,7 +55,7 @@ function SuggestionsCard({ suggestions }: { suggestions: string[] }) {
       border: '1px solid rgba(255,255,255,0.08)',
       minHeight: 180,
     }}>
-      <div style={{ fontSize: 13, color: '#96a0af', marginBottom: 14 }}>Suggestions</div>
+      <div style={{ fontSize: 13, color: '#96a0af', marginBottom: 14 }}>改进建议</div>
       {suggestions.length ? (
         <ul style={{ margin: 0, paddingLeft: 24, color: '#eef3f9', lineHeight: 1.9, fontSize: 16 }}>
           {suggestions.map((item, index) => (
@@ -63,7 +63,7 @@ function SuggestionsCard({ suggestions }: { suggestions: string[] }) {
           ))}
         </ul>
       ) : (
-        <div style={{ color: '#bcc5d2', fontSize: 16, lineHeight: 1.8 }}>No suggestions yet.</div>
+        <div style={{ color: '#bcc5d2', fontSize: 16, lineHeight: 1.8 }}>暂无建议。</div>
       )}
     </div>
   );
@@ -80,9 +80,16 @@ function SummarySkeleton() {
       fontSize: 14,
       lineHeight: 1.8,
     }}>
-      Loading the final session report...
+      正在生成本次对话总结...
     </div>
   );
+}
+
+function formatSummaryDuration(durationSeconds: number) {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return '-';
+  const minutes = Math.floor(durationSeconds / 60);
+  const seconds = durationSeconds % 60;
+  return `${minutes} 分 ${String(seconds).padStart(2, '0')} 秒`;
 }
 
 export function SessionSummaryPage({
@@ -108,7 +115,7 @@ export function SessionSummaryPage({
 
     async function loadReport() {
       if (!sessionId) {
-        setError('Missing sessionId. Unable to load the session summary page.');
+        setError('缺少会话 ID，无法加载总结页面。');
         return;
       }
 
@@ -125,7 +132,7 @@ export function SessionSummaryPage({
           completenessGrade: report.completenessGrade ?? prev?.completenessGrade ?? '-',
           durationSeconds: report.durationSeconds ?? prev?.durationSeconds ?? 0,
           turns: prev?.turns || report.turns || 0,
-          summary: prev?.summary ?? 'No summary available for this session.',
+          summary: prev?.summary ?? '本次会话暂无总结。',
           suggestions: report.suggestions?.length ? report.suggestions : (prev?.suggestions ?? []),
         }));
       } catch (loadError) {
@@ -135,7 +142,7 @@ export function SessionSummaryPage({
           return;
         }
         console.error(loadError);
-        setError(loadError instanceof Error ? loadError.message : 'Failed to fetch the session report.');
+        setError(loadError instanceof Error ? loadError.message : '获取会话总结失败。');
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -151,10 +158,10 @@ export function SessionSummaryPage({
 
   const suggestions = summary?.suggestions ?? [];
   const introText = useMemo(() => {
-    if (summary?.summary && summary.summary !== 'No summary available for this session.') {
-      return 'A rewarding wrap-up that stays calm and analytical—more coach than game reward.';
+    if (summary?.summary && summary.summary !== '本次会话暂无总结。') {
+      return '本次对话已完成，下面是你的评分、时长和下一步练习建议。';
     }
-    return 'A calm wrap-up of your finished session with the key grades, timing, and next-step feedback.';
+    return '正在整理本次对话的评分、时长和反馈建议。';
   }, [summary?.summary]);
 
   const shellPadding = summary ? '34px 40px 30px' : '30px 26px 26px';
@@ -185,7 +192,7 @@ export function SessionSummaryPage({
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 18, marginBottom: 18, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0, flex: '1 1 420px' }}>
-            <h1 style={{ margin: 0, fontSize: headingFontSize, lineHeight: 0.96, letterSpacing: 0, color: '#f6f8fb', wordBreak: 'break-word' }}>Session summary</h1>
+            <h1 style={{ margin: 0, fontSize: headingFontSize, lineHeight: 0.96, letterSpacing: 0, color: '#f6f8fb', wordBreak: 'break-word' }}>会话总结</h1>
             <p style={{ margin: '18px 0 0', maxWidth: 620, fontSize: summary ? 18 : 16, lineHeight: 1.7, color: '#98a3b4' }}>
               {introText}
             </p>
@@ -202,7 +209,7 @@ export function SessionSummaryPage({
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}>
-            Completed
+            已完成
           </div>
         </div>
 
@@ -219,15 +226,15 @@ export function SessionSummaryPage({
         ) : null}
 
         <div style={{ display: 'grid', gridTemplateColumns: topGridColumns, gap: 18, marginBottom: 18 }}>
-          <SummaryCard label="Overall grade" value={summary?.overallGrade ?? '-'} emphasize />
-          <SummaryCard label="Accuracy" value={summary?.accuracyGrade ?? '-'} />
-          <SummaryCard label="Fluency" value={summary?.fluencyGrade ?? '-'} />
-          <SummaryCard label="Completeness" value={summary?.completenessGrade ?? '-'} />
+          <SummaryCard label="综合评分" value={summary?.overallGrade ?? '-'} emphasize />
+          <SummaryCard label="准确度" value={summary?.accuracyGrade ?? '-'} />
+          <SummaryCard label="流利度" value={summary?.fluencyGrade ?? '-'} />
+          <SummaryCard label="完整度" value={summary?.completenessGrade ?? '-'} />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 18, marginBottom: 18 }}>
-          <InfoCard label="Duration" value={formatDuration(summary?.durationSeconds ?? 0)} />
-          <InfoCard label="Turns" value={summary?.turns ? `${summary.turns} exchanges` : '-'} />
+          <InfoCard label="通话时长" value={formatSummaryDuration(summary?.durationSeconds ?? 0)} />
+          <InfoCard label="对话轮次" value={summary?.turns ? `${summary.turns} 次` : '-'} />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: lowerGridColumns, gap: 18, marginBottom: 20 }}>
@@ -248,9 +255,9 @@ export function SessionSummaryPage({
               cursor: 'pointer',
             }}
           >
-            Start New Session
+            开始新对话
           </button>
-          {loading && <span style={{ fontSize: 13, color: '#94a0b2' }}>Syncing final report...</span>}
+          {loading && <span style={{ fontSize: 13, color: '#94a0b2' }}>正在同步最终报告...</span>}
         </div>
       </div>
     </div>
