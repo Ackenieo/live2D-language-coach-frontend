@@ -6,8 +6,9 @@ type AudioCaptureCallbacks = {
   onAudioData?: (int16Buffer: ArrayBuffer) => void;
 };
 
-type AudioPlaybackCallbacks = {
+type AudioPlaybackOptions = {
   onVolume?: (volume: number) => void;
+  interrupt?: boolean;
 };
 
 let audioCtx: AudioContext | null = null;
@@ -53,6 +54,8 @@ export function stopAudioCapture(): void {
 let outputCtx: AudioContext | null = null;
 let audioQueue: Float32Array[] = [];
 let isPlaying = false;
+let currentSource: AudioBufferSourceNode | null = null;
+let playbackGeneration = 0;
 
 function getOutputCtx(): AudioContext {
   if (!outputCtx) outputCtx = new AudioContext({ sampleRate: 24000 });
@@ -60,8 +63,40 @@ function getOutputCtx(): AudioContext {
   return outputCtx;
 }
 
+function stopCurrentPlayback(closeContext: boolean): void {
+  playbackGeneration += 1;
+  audioQueue = [];
+  isPlaying = false;
+
+  const source = currentSource;
+  currentSource = null;
+
+  if (source) {
+    source.onended = null;
+    try {
+      source.stop();
+    } catch {
+      // Source may already have ended.
+    }
+    try {
+      source.disconnect();
+    } catch {
+      // Source may already be disconnected by the browser.
+    }
+  }
+
+  if (closeContext && outputCtx) {
+    void outputCtx.close();
+    outputCtx = null;
+  }
+}
+
 /** 播放 PCM Int16 音频数据，回调音量 */
-export function playAudioChunk(data: ArrayBuffer, callbacks?: AudioPlaybackCallbacks): void {
+export function playAudioChunk(data: ArrayBuffer, options?: AudioPlaybackOptions): void {
+  if (options?.interrupt) {
+    stopCurrentPlayback(false);
+  }
+
   const int16 = new Int16Array(data);
   const f32 = new Float32Array(int16.length);
   for (let i = 0; i < int16.length; i++) {
@@ -69,19 +104,25 @@ export function playAudioChunk(data: ArrayBuffer, callbacks?: AudioPlaybackCallb
   }
 
   // 计算音量
-  if (callbacks?.onVolume) {
+  if (options?.onVolume) {
     let sum = 0;
     for (let i = 0; i < f32.length; i++) sum += Math.abs(f32[i]);
     const avg = sum / f32.length;
-    callbacks.onVolume(Math.min(1, avg * 8));
+    options.onVolume(Math.min(1, avg * 8));
   }
 
   audioQueue.push(f32);
-  if (!isPlaying) playNext(callbacks);
+  if (!isPlaying) playNext(options, playbackGeneration);
 }
 
-function playNext(callbacks?: AudioPlaybackCallbacks): void {
-  if (audioQueue.length === 0) { isPlaying = false; return; }
+function playNext(options?: AudioPlaybackOptions, generation = playbackGeneration): void {
+  if (generation !== playbackGeneration) return;
+  if (audioQueue.length === 0) {
+    isPlaying = false;
+    currentSource = null;
+    options?.onVolume?.(0);
+    return;
+  }
   isPlaying = true;
 
   const f32 = audioQueue.shift()!;
@@ -92,13 +133,15 @@ function playNext(callbacks?: AudioPlaybackCallbacks): void {
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.connect(ctx.destination);
-  src.onended = () => playNext(callbacks);
+  currentSource = src;
+  src.onended = () => {
+    if (generation !== playbackGeneration) return;
+    if (currentSource === src) currentSource = null;
+    playNext(options, generation);
+  };
   src.start();
 }
 
 export function stopPlayback(): void {
-  audioQueue = [];
-  isPlaying = false;
-  outputCtx?.close();
-  outputCtx = null;
+  stopCurrentPlayback(true);
 }

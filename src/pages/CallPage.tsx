@@ -61,7 +61,7 @@ function applyRealtimeMessage(prev: RealtimeMessage[], msg: GenericRealtimeInbou
   if (msg.type === 'ai_subtitle') {
     const text = typeof msg.text === 'string' ? msg.text : '';
     const last = prev[prev.length - 1];
-    if (last?.role === 'assistant') {
+    if (last?.role === 'assistant' && last.isStreaming) {
       const updatedLast: RealtimeMessage = {
         ...last,
         type: 'ai_subtitle',
@@ -177,6 +177,8 @@ export function CallPage({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const manualStopRef = useRef(false);
   const autoStartRef = useRef(false);
+  const interruptNextAudioRef = useRef(false);
+  const assistantStreamingRef = useRef(false);
 
   const wsConnected = callStatus === 'connected' || callStatus === 'calling';
   const isCalling = callStatus === 'calling';
@@ -223,6 +225,8 @@ export function CallPage({
     setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
     setCallStatus(nextStatus);
     setMouthOpen(0);
+    interruptNextAudioRef.current = false;
+    assistantStreamingRef.current = false;
     wsRef.current = null;
   }
 
@@ -267,6 +271,8 @@ export function CallPage({
     }
 
     manualStopRef.current = false;
+    interruptNextAudioRef.current = false;
+    assistantStreamingRef.current = false;
     setCallStatus('connecting');
     setMessages([]);
     setMouthOpen(0);
@@ -295,7 +301,10 @@ export function CallPage({
         appendSystemMessage(setMessages, 'WebSocket 连接异常');
       },
       onAudio: (data) => {
+        const shouldInterrupt = interruptNextAudioRef.current;
+        interruptNextAudioRef.current = false;
         playAudioChunk(data, {
+          interrupt: shouldInterrupt,
           onVolume: (vol) => setMouthOpen(volumeToMouthOpen(vol * 255)),
         });
       },
@@ -316,6 +325,25 @@ export function CallPage({
             onSessionEnd(summary);
           }
           return;
+        }
+
+        if (nextMsg.type === 'user_subtitle') {
+          interruptNextAudioRef.current = true;
+          assistantStreamingRef.current = false;
+        }
+
+        if (nextMsg.type === 'ai_subtitle') {
+          if (!assistantStreamingRef.current) {
+            interruptNextAudioRef.current = true;
+          }
+          assistantStreamingRef.current = true;
+        }
+
+        if (nextMsg.type === 'ai_subtitle_complete') {
+          if (!assistantStreamingRef.current) {
+            interruptNextAudioRef.current = true;
+          }
+          assistantStreamingRef.current = false;
         }
 
         setMessages((prev) => applyRealtimeMessage(prev, nextMsg));
@@ -359,6 +387,8 @@ export function CallPage({
     stopPlayback();
     setCallStatus('idle');
     setMouthOpen(0);
+    interruptNextAudioRef.current = false;
+    assistantStreamingRef.current = false;
 
     finishTimeoutRef.current = window.setTimeout(() => {
       closeWs(ws);
