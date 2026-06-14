@@ -248,8 +248,8 @@ export function CallPage({
     setCallStatus('connecting');
     setMessages([]);
     setMouthOpen(0);
-    if (location.pathname !== '/') {
-      navigate('/');
+    if (location.pathname !== '/chat') {
+      navigate('/chat');
     }
 
     const ws = connectWebSocket('/ws/bailian', {

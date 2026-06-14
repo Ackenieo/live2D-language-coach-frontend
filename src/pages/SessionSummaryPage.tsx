@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { TopNav } from '../components/TopNav.tsx';
+import { isAuthRequiredError } from '../lib/api.ts';
 import { fetchSessionReport, formatDuration } from '../lib/session.ts';
 import type { SessionSummary } from '../types/session.ts';
 
@@ -24,8 +26,8 @@ function SummaryCard({
       flexDirection: 'column',
       justifyContent: 'space-between',
     }}>
-      <div style={{ fontSize: 12, letterSpacing: '0.2em', textTransform: 'uppercase', color: '#8f9aac' }}>{label}</div>
-      <div style={{ fontSize: emphasize ? 72 : 48, fontWeight: 780, lineHeight: 0.92, color: '#f3f6fb', letterSpacing: '-0.05em' }}>{value || '-'}</div>
+      <div style={{ fontSize: 12, letterSpacing: 0, textTransform: 'uppercase', color: '#8f9aac' }}>{label}</div>
+      <div style={{ fontSize: emphasize ? 72 : 48, fontWeight: 780, lineHeight: 0.92, color: '#f3f6fb', letterSpacing: 0 }}>{value || '-'}</div>
     </div>
   );
 }
@@ -39,7 +41,7 @@ function InfoCard({ label, value }: { label: string; value: string }) {
       border: '1px solid rgba(255,255,255,0.08)',
     }}>
       <div style={{ fontSize: 13, color: '#96a0af', marginBottom: 12 }}>{label}</div>
-      <div style={{ fontSize: 28, fontWeight: 680, color: '#f3f6fb', letterSpacing: '-0.03em' }}>{value}</div>
+      <div style={{ fontSize: 28, fontWeight: 680, color: '#f3f6fb', letterSpacing: 0 }}>{value}</div>
     </div>
   );
 }
@@ -86,9 +88,11 @@ function SummarySkeleton() {
 export function SessionSummaryPage({
   initialSummary,
   onStartNewSession,
+  onAuthRequired,
 }: {
   initialSummary: SessionSummary | null;
   onStartNewSession: () => void;
+  onAuthRequired: () => void;
 }) {
   const { sessionId = '' } = useParams();
   const [summary, setSummary] = useState<SessionSummary | null>(initialSummary && initialSummary.sessionId === sessionId ? initialSummary : null);
@@ -126,6 +130,10 @@ export function SessionSummaryPage({
         }));
       } catch (loadError) {
         if (cancelled) return;
+        if (isAuthRequiredError(loadError)) {
+          onAuthRequired();
+          return;
+        }
         console.error(loadError);
         setError(loadError instanceof Error ? loadError.message : 'Failed to fetch the session report.');
       } finally {
@@ -139,7 +147,7 @@ export function SessionSummaryPage({
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [onAuthRequired, sessionId]);
 
   const suggestions = summary?.suggestions ?? [];
   const introText = useMemo(() => {
@@ -163,6 +171,7 @@ export function SessionSummaryPage({
       padding: '24px 16px',
       boxSizing: 'border-box',
     }}>
+      <TopNav />
       <div style={{
         width: 'min(980px, 100%)',
         margin: '0 auto',
@@ -176,7 +185,7 @@ export function SessionSummaryPage({
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 18, marginBottom: 18, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0, flex: '1 1 420px' }}>
-            <h1 style={{ margin: 0, fontSize: headingFontSize, lineHeight: 0.96, letterSpacing: '-0.05em', color: '#f6f8fb', wordBreak: 'break-word' }}>Session summary</h1>
+            <h1 style={{ margin: 0, fontSize: headingFontSize, lineHeight: 0.96, letterSpacing: 0, color: '#f6f8fb', wordBreak: 'break-word' }}>Session summary</h1>
             <p style={{ margin: '18px 0 0', maxWidth: 620, fontSize: summary ? 18 : 16, lineHeight: 1.7, color: '#98a3b4' }}>
               {introText}
             </p>
@@ -188,7 +197,7 @@ export function SessionSummaryPage({
             background: 'rgba(255,255,255,0.03)',
             color: '#aeb7c4',
             fontSize: 13,
-            letterSpacing: '0.18em',
+            letterSpacing: 0,
             textTransform: 'uppercase',
             whiteSpace: 'nowrap',
             flexShrink: 0,

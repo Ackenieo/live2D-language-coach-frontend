@@ -1,4 +1,4 @@
-import { getAccessToken } from './auth.ts';
+import { fetchWithAuth } from './api.ts';
 import type { GenericRealtimeInboundMessage, SessionReportResponse, SessionSummary } from '../types/session.ts';
 
 export function formatDuration(durationSeconds: number) {
@@ -24,30 +24,16 @@ export function normalizeSessionSummary(msg: GenericRealtimeInboundMessage): Ses
 }
 
 export async function fetchSessionReport(sessionId: string): Promise<Partial<SessionSummary>> {
-  const token = getAccessToken();
-  if (!token) {
-    throw new Error('登录已过期，请重新登录');
-  }
-
-  const res = await fetch(`/api/chat/report/${sessionId}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-
-  const json = await res.json() as SessionReportResponse;
-  if (!res.ok || !json.success || !json.data) {
-    throw new Error(json.message || '获取会话报告失败');
-  }
+  const data = await fetchWithAuth<SessionReportResponse['data']>(`/api/chat/report/${sessionId}`);
 
   return {
-    sessionId: json.data.sessionId,
-    overallGrade: json.data.overallGrade ?? '-',
-    accuracyGrade: json.data.accuracyGrade ?? '-',
-    fluencyGrade: json.data.fluencyGrade ?? '-',
-    completenessGrade: json.data.completenessGrade ?? '-',
-    durationSeconds: typeof json.data.durationSeconds === 'number' ? json.data.durationSeconds : 0,
-    turns: typeof json.data.messageCount === 'number' ? json.data.messageCount : 0,
-    suggestions: Array.isArray(json.data.suggestions) ? json.data.suggestions : [],
+    sessionId: data?.sessionId ?? sessionId,
+    overallGrade: data?.overallGrade ?? '-',
+    accuracyGrade: data?.accuracyGrade ?? '-',
+    fluencyGrade: data?.fluencyGrade ?? '-',
+    completenessGrade: data?.completenessGrade ?? '-',
+    durationSeconds: typeof data?.durationSeconds === 'number' ? data.durationSeconds : 0,
+    turns: typeof data?.messageCount === 'number' ? data.messageCount : 0,
+    suggestions: Array.isArray(data?.suggestions) ? data.suggestions : [],
   };
 }

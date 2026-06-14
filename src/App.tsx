@@ -1,29 +1,50 @@
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { LoginPage } from './modules/auth/LoginPage.tsx';
 import { getStoredAuth, logout as doLogout } from './lib/auth.ts';
 import type { AuthTokens } from './lib/auth.ts';
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { CallPage } from './pages/CallPage.tsx';
 import { SessionSummaryPage } from './pages/SessionSummaryPage.tsx';
+import { WelcomePage } from './pages/WelcomePage.tsx';
+import { HistoryPage } from './pages/HistoryPage.tsx';
+import { LeaderboardPage } from './pages/LeaderboardPage.tsx';
+import { ProfilePage } from './pages/ProfilePage.tsx';
 import type { SessionSummary } from './types/session.ts';
+
+function ProtectedRoute({ isLoggedIn, children }: { isLoggedIn: boolean; children: ReactNode }) {
+  const location = useLocation();
+
+  if (!isLoggedIn) {
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: `${location.pathname}${location.search}` }}
+      />
+    );
+  }
+
+  return children;
+}
 
 function AppShell() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [auth, setAuth] = useState<AuthTokens | null>(() => getStoredAuth());
-  const [isLoggedIn, setIsLoggedIn] = useState(() => !!getStoredAuth()?.accessToken);
   const [latestSessionSummary, setLatestSessionSummary] = useState<SessionSummary | null>(null);
+  const isLoggedIn = !!auth?.accessToken;
 
   function handleLogin(tokens: AuthTokens) {
     setAuth(tokens);
-    setIsLoggedIn(true);
+    const from = (location.state as { from?: string } | null)?.from;
+    navigate(from || '/welcome', { replace: true });
   }
 
   const handleLogout = useCallback(() => {
     doLogout();
     setAuth(null);
-    setIsLoggedIn(false);
     setLatestSessionSummary(null);
-    navigate('/');
+    navigate('/welcome');
   }, [navigate]);
 
   const handleSessionEnd = useCallback((summary: SessionSummary) => {
@@ -33,24 +54,68 @@ function AppShell() {
 
   const handleStartNewSession = useCallback(() => {
     setLatestSessionSummary(null);
-    navigate('/');
+    navigate('/chat');
   }, [navigate]);
 
-  if (!isLoggedIn) {
-    return <LoginPage onLogin={handleLogin} />;
-  }
+  const handleAuthRequired = useCallback(() => {
+    doLogout();
+    setAuth(null);
+    navigate('/login', {
+      replace: true,
+      state: { from: `${location.pathname}${location.search}` },
+    });
+  }, [location.pathname, location.search, navigate]);
 
   return (
     <Routes>
+      <Route path="/" element={<WelcomePage />} />
+      <Route path="/welcome" element={<WelcomePage />} />
+      <Route path="/login" element={isLoggedIn ? <Navigate to="/welcome" replace /> : <LoginPage onLogin={handleLogin} />} />
       <Route
-        path="/"
-        element={<CallPage auth={auth} onLogout={handleLogout} onSessionEnd={handleSessionEnd} />}
+        path="/chat"
+        element={(
+          <ProtectedRoute isLoggedIn={isLoggedIn}>
+            <CallPage auth={auth} onLogout={handleLogout} onSessionEnd={handleSessionEnd} />
+          </ProtectedRoute>
+        )}
+      />
+      <Route
+        path="/history"
+        element={(
+          <ProtectedRoute isLoggedIn={isLoggedIn}>
+            <HistoryPage onAuthRequired={handleAuthRequired} />
+          </ProtectedRoute>
+        )}
+      />
+      <Route
+        path="/leaderboard"
+        element={(
+          <ProtectedRoute isLoggedIn={isLoggedIn}>
+            <LeaderboardPage onAuthRequired={handleAuthRequired} />
+          </ProtectedRoute>
+        )}
+      />
+      <Route
+        path="/profile"
+        element={(
+          <ProtectedRoute isLoggedIn={isLoggedIn}>
+            <ProfilePage onAuthRequired={handleAuthRequired} onLogout={handleLogout} />
+          </ProtectedRoute>
+        )}
       />
       <Route
         path="/summary/:sessionId"
-        element={<SessionSummaryPage initialSummary={latestSessionSummary} onStartNewSession={handleStartNewSession} />}
+        element={(
+          <ProtectedRoute isLoggedIn={isLoggedIn}>
+            <SessionSummaryPage
+              initialSummary={latestSessionSummary}
+              onStartNewSession={handleStartNewSession}
+              onAuthRequired={handleAuthRequired}
+            />
+          </ProtectedRoute>
+        )}
       />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<Navigate to="/welcome" replace />} />
     </Routes>
   );
 }
