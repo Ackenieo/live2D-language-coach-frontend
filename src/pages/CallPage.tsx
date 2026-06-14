@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye, Glasses } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { Live2DStage, type Live2DStageApi } from '../modules/live2d/Live2DStage.tsx';
 import { ChatPanel } from '../modules/chat/ChatPanel.tsx';
 import { getAccessToken } from '../lib/auth.ts';
@@ -550,7 +550,7 @@ export function CallPage({
               disabled={isConnecting}
               title={auth?.phone ?? ''}
             >
-              {isConnecting ? '连接中...' : isCalling ? '结束通话' : '开始通话'}
+              {isCalling ? 'STOP' : 'START'}
             </button>
             <button
               className="call-pill call-pill-vision"
@@ -565,7 +565,7 @@ export function CallPage({
                   <Eye size={34} strokeWidth={2.4} />
                 </span>
               ) : (
-                <Glasses className="vision-glasses-icon" size={35} strokeWidth={2.35} aria-hidden="true" />
+                <Eye className="vision-eye-icon" size={35} strokeWidth={2.35} aria-hidden="true" />
               )}
             </button>
           </div>
