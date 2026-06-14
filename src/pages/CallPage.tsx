@@ -168,7 +168,7 @@ export function CallPage({
   const location = useLocation();
 
   const sessionIdRef = useRef<string | null>(null);
-  const finishTimeoutRef = useRef<number | null>(null);
+  const finishTimeoutsRef = useRef<Map<WebSocket, number>>(new Map());
   const [avatarId] = useState(defaultAvatarId);
   const avatar = getAvatar(avatarId);
   const [transform, setTransform] = useState<StageTransform>(avatar.transformDefaults);
@@ -228,6 +228,20 @@ export function CallPage({
     return true;
   }, []);
 
+  function clearFinishTimeout(ws?: WebSocket | null) {
+    if (ws) {
+      const timeoutId = finishTimeoutsRef.current.get(ws);
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+        finishTimeoutsRef.current.delete(ws);
+      }
+      return;
+    }
+
+    finishTimeoutsRef.current.forEach((timeoutId) => window.clearTimeout(timeoutId));
+    finishTimeoutsRef.current.clear();
+  }
+
   useEffect(() => {
     setTransform(avatar.transformDefaults);
     setExpressionId('neutral');
@@ -235,9 +249,7 @@ export function CallPage({
   }, [avatarId, avatar.transformDefaults]);
 
   useEffect(() => () => {
-    if (finishTimeoutRef.current !== null) {
-      window.clearTimeout(finishTimeoutRef.current);
-    }
+    clearFinishTimeout();
     setLipFrameSink(null);
     stopSpeechPlayback();
   }, []);
@@ -257,11 +269,8 @@ export function CallPage({
     return () => window.clearInterval(timer);
   }, [wsConnected]);
 
-  function cleanupCallState(nextStatus: 'idle' | 'connecting' | 'connected' | 'calling' | 'error' = 'idle') {
-    if (finishTimeoutRef.current !== null) {
-      window.clearTimeout(finishTimeoutRef.current);
-      finishTimeoutRef.current = null;
-    }
+  function cleanupCallState(nextStatus: 'idle' | 'connecting' | 'connected' | 'calling' | 'error' = 'idle', ws?: WebSocket | null) {
+    clearFinishTimeout(ws);
     stopAudioCapture();
     resetSpeechLinkState();
     if (videoRef.current) {
@@ -273,7 +282,9 @@ export function CallPage({
     interruptNextAudioRef.current = false;
     assistantStreamingRef.current = false;
     visionStartingRef.current = false;
-    wsRef.current = null;
+    if (!ws || wsRef.current === ws) {
+      wsRef.current = null;
+    }
   }
 
   function sendRealtimeConfig(ws: WebSocket | null, config = realtimeConfig) {
@@ -338,7 +349,7 @@ export function CallPage({
     if (callStatus === 'connecting') return '连接中';
     if (callStatus === 'calling') return '通话中';
     if (callStatus === 'connected') return '已连接';
-    if (callStatus === 'error') return '连接异常';
+    if (callStatus === 'error') return 'ERROR';
     return 'DISCONNECTED';
   }, [callStatus]);
 
@@ -375,6 +386,7 @@ export function CallPage({
 
     const ws = connectWebSocket('/ws/bailian', {
       onOpen: () => {
+        if (wsRef.current !== ws) return;
         wsRef.current = ws;
         setCallStatus('connected');
         sendRealtimeConfig(ws, startConfig);
@@ -383,23 +395,27 @@ export function CallPage({
         enableVisionMode(ws, startConfig);
       },
       onClose: () => {
+        if (wsRef.current !== ws) return;
         const wasUnexpected = !manualStopRef.current;
-        cleanupCallState(wasUnexpected ? 'error' : 'idle');
+        cleanupCallState(wasUnexpected ? 'error' : 'idle', ws);
         if (wasUnexpected) {
           appendSystemMessage(setMessages, '实时通话已断开');
         }
         manualStopRef.current = false;
       },
       onError: () => {
+        if (wsRef.current !== ws) return;
         setCallStatus('error');
         appendSystemMessage(setMessages, 'WebSocket 连接异常');
       },
       onAudio: (data) => {
+        if (wsRef.current !== ws) return;
         const shouldInterrupt = interruptNextAudioRef.current;
         interruptNextAudioRef.current = false;
         playSpeechAudioChunk(data, { interrupt: shouldInterrupt });
       },
       onMessage: (msg) => {
+        if (wsRef.current !== ws) return;
         const nextMsg = msg as GenericRealtimeInboundMessage;
 
         if (nextMsg.type === 'connected' || nextMsg.type === 'reconnected') {
@@ -412,7 +428,8 @@ export function CallPage({
           const summary = normalizeSessionSummary(nextMsg);
           if (summary) {
             manualStopRef.current = true;
-            cleanupCallState('idle');
+            closeWs(ws);
+            cleanupCallState('idle', ws);
             onSessionEnd(summary);
           }
           return;
@@ -491,8 +508,8 @@ export function CallPage({
       console.error(error);
       appendSystemMessage(setMessages, '无法获取麦克风权限或启动语音采集');
       manualStopRef.current = true;
-      closeWs(wsRef.current);
-      cleanupCallState('error');
+      closeWs(ws);
+      cleanupCallState('error', ws);
     }
   }
 
@@ -512,11 +529,17 @@ export function CallPage({
     assistantStreamingRef.current = false;
     visionStartingRef.current = false;
 
-    finishTimeoutRef.current = window.setTimeout(() => {
-      closeWs(ws);
-      wsRef.current = null;
-      finishTimeoutRef.current = null;
-    }, 1200);
+    if (ws) {
+      clearFinishTimeout(ws);
+      const timeoutId = window.setTimeout(() => {
+        closeWs(ws);
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        finishTimeoutsRef.current.delete(ws);
+      }, 1200);
+      finishTimeoutsRef.current.set(ws, timeoutId);
+    }
   }
 
   function toggleVision() {
