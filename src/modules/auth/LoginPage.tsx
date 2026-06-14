@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TopNav } from '../../components/TopNav';
 import { sendSms, login, type AuthTokens } from '../../lib/auth';
 
 type LoginPageProps = {
@@ -54,11 +55,9 @@ export function LoginPage({ onLogin }: LoginPageProps) {
   }
 
   return (
-    <div style={{
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      height: '100vh', background: '#111', color: '#eee',
-      fontFamily: 'system-ui, sans-serif',
-    }}>
+    <main className="app-page login-page">
+      <TopNav />
+      <section className="login-shell" aria-label="登录">
       <div style={{
         width: 360, padding: '32px 28px',
         borderRadius: 16, background: 'rgba(255,255,255,0.05)',
@@ -75,7 +74,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="13812345678"
+            placeholder="请输入手机号"
             maxLength={11}
             style={{
               width: '100%', padding: '10px 12px', boxSizing: 'border-box',
@@ -92,7 +91,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="4位验证码"
+              placeholder="请输入验证码"
               maxLength={6}
               style={{
                 flex: 1, padding: '10px 12px',
@@ -135,6 +134,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
           {loading ? '登录中...' : '登录'}
         </button>
       </div>
-    </div>
+      </section>
+    </main>
   );
 }

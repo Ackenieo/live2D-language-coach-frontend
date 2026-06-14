@@ -238,6 +238,18 @@ button {
   padding-bottom: 80px;
 }
 
+.login-page {
+  padding-bottom: 0;
+}
+
+.login-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 90px);
+  padding: 28px 20px 80px;
+}
+
 .call-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 432px;
