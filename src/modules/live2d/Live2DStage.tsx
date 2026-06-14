@@ -7,18 +7,26 @@ import {
   focusRuntime,
   resetRuntimeFocus,
   resizeRuntime,
+  setLipFrame as engineSetLipFrame,
   setMouthOpen as engineSetMouthOpen,
   updateStageTransform,
+  type LipFrameParams,
   type StageTransform,
 } from './live2dEngine.ts';
+
+export type Live2DStageApi = {
+  setLipFrame: (params: LipFrameParams) => void;
+  setMouthOpen: (value: number) => void;
+};
 
 type Live2DStageProps = {
   avatar: AvatarManifest;
   expressionId: string;
   expressionFile: string;
-  mouthOpen: number;
   transform: StageTransform;
   onTransformChange: (t: StageTransform) => void;
+  onRuntimeReady?: (api: Live2DStageApi) => void;
+  onRuntimeGone?: () => void;
   showStatus?: boolean;
 };
 
@@ -38,18 +46,25 @@ export function Live2DStage({
   avatar,
   expressionId,
   expressionFile,
-  mouthOpen,
   transform,
   onTransformChange,
+  onRuntimeReady,
+  onRuntimeGone,
   showStatus = true,
 }: Live2DStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeRef = useRef<Awaited<ReturnType<typeof createLive2DRuntime>> | null>(null);
   const transformRef = useRef(transform);
+  const expressionRef = useRef({ expressionFile, expressionId });
+  const runtimeReadyRef = useRef(onRuntimeReady);
+  const runtimeGoneRef = useRef(onRuntimeGone);
   const dragRef = useRef<DragState | null>(null);
   const [status, setStatus] = useState('Loading');
 
   useEffect(() => { transformRef.current = transform; }, [transform]);
+  useEffect(() => { expressionRef.current = { expressionFile, expressionId }; }, [expressionFile, expressionId]);
+  useEffect(() => { runtimeReadyRef.current = onRuntimeReady; }, [onRuntimeReady]);
+  useEffect(() => { runtimeGoneRef.current = onRuntimeGone; }, [onRuntimeGone]);
 
   // 初始化运行时
   useEffect(() => {
@@ -62,6 +77,21 @@ export function Live2DStage({
     void createLive2DRuntime(container, avatar).then((runtime) => {
       if (cancelled) { destroyRuntime(runtime); return; }
       runtimeRef.current = runtime;
+      runtimeReadyRef.current?.({
+        setLipFrame: (params) => {
+          if (runtimeRef.current === runtime) {
+            engineSetLipFrame(runtime, params);
+          }
+        },
+        setMouthOpen: (value) => {
+          if (runtimeRef.current === runtime) {
+            engineSetMouthOpen(runtime, value);
+          }
+        },
+      });
+      if (expressionRef.current.expressionFile) {
+        void applyExpression(runtime, expressionRef.current.expressionId, expressionRef.current.expressionFile);
+      }
       console.info('[Live2D] runtime ready', {
         avatar: avatar.name,
         width: runtime.modelBaseWidth,
@@ -84,6 +114,7 @@ export function Live2DStage({
     return () => {
       cancelled = true;
       observer.disconnect();
+      runtimeGoneRef.current?.();
       if (runtimeRef.current) { destroyRuntime(runtimeRef.current); runtimeRef.current = null; }
     };
   }, [avatar]);
@@ -95,11 +126,6 @@ export function Live2DStage({
   }, [expressionId, expressionFile]);
 
   // 嘴型同步
-  useEffect(() => {
-    if (!runtimeRef.current) return;
-    engineSetMouthOpen(runtimeRef.current, mouthOpen);
-  }, [mouthOpen]);
-
   // 变换同步
   useEffect(() => {
     if (!runtimeRef.current || !containerRef.current) return;

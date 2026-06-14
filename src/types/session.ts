@@ -20,6 +20,9 @@ export type GenericRealtimeInboundMessage = {
   text?: string;
   turnId?: string;
   sessionId?: string;
+  responseId?: string;
+  itemId?: string;
+  sampleRate?: number;
   reconnect?: boolean;
   suggestedGrade?: string;
   overallGrade?: string;

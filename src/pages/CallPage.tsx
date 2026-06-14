@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Live2DStage } from '../modules/live2d/Live2DStage.tsx';
+import { Eye, Glasses } from 'lucide-react';
+import { Live2DStage, type Live2DStageApi } from '../modules/live2d/Live2DStage.tsx';
 import { ChatPanel } from '../modules/chat/ChatPanel.tsx';
 import { getAccessToken } from '../lib/auth.ts';
 import type { AuthTokens } from '../lib/auth.ts';
@@ -8,8 +9,8 @@ import {
   defaultAvatarId,
   getAvatar,
 } from '../modules/live2d/avatarManifest.ts';
-import type { StageTransform } from '../modules/live2d/live2dEngine.ts';
-import { inferExpression, volumeToMouthOpen } from '../modules/live2d/expressionController.ts';
+import type { LipFrameParams, StageTransform } from '../modules/live2d/live2dEngine.ts';
+import { inferExpression } from '../modules/live2d/expressionController.ts';
 import {
   connectWebSocket,
   sendBinary,
@@ -19,9 +20,16 @@ import {
 import {
   startAudioCapture,
   stopAudioCapture,
-  playAudioChunk,
-  stopPlayback,
 } from '../modules/media/useAudioCapture.ts';
+import {
+  appendSpeechText,
+  interruptSpeechPlayback,
+  playSpeechAudioChunk,
+  prepareSpeechPlayback,
+  resetSpeechText,
+  setLipFrameSink,
+  stopSpeechPlayback,
+} from '../modules/media/speechLink.ts';
 import {
   isVisionActive,
   startVisionCapture,
@@ -167,10 +175,10 @@ export function CallPage({
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
   const [expressionId, setExpressionId] = useState('neutral');
   const [expressionFile, setExpressionFile] = useState('');
-  const [mouthOpen, setMouthOpen] = useState(0);
   const [realtimeConfig, setRealtimeConfig] = useState<RealtimeConfig>({ lang: 'en', role: 'English Coach', vision: 'on' });
 
   const wsRef = useRef<WebSocket | null>(null);
+  const live2dApiRef = useRef<Live2DStageApi | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [callStatus, setCallStatus] = useState<'idle' | 'connecting' | 'connected' | 'calling' | 'error'>('idle');
   const [visionOn, setVisionOn] = useState(false);
@@ -181,10 +189,44 @@ export function CallPage({
   const interruptNextAudioRef = useRef(false);
   const assistantStreamingRef = useRef(false);
   const visionStartingRef = useRef(false);
+  const speechResponseIdRef = useRef<string | null>(null);
+  const subtitleDeltaSeenRef = useRef(false);
 
   const wsConnected = callStatus === 'connected' || callStatus === 'calling';
   const isCalling = callStatus === 'calling';
   const isConnecting = callStatus === 'connecting';
+
+  const handleLive2DReady = useCallback((api: Live2DStageApi) => {
+    live2dApiRef.current = api;
+    setLipFrameSink((params: LipFrameParams) => {
+      live2dApiRef.current?.setLipFrame(params);
+    });
+  }, []);
+
+  const handleLive2DGone = useCallback(() => {
+    live2dApiRef.current = null;
+    setLipFrameSink(null);
+  }, []);
+
+  const resetSpeechLinkState = useCallback(() => {
+    stopSpeechPlayback();
+    resetSpeechText();
+    speechResponseIdRef.current = null;
+    subtitleDeltaSeenRef.current = false;
+  }, []);
+
+  const beginSpeechResponse = useCallback((responseId?: string) => {
+    if (!responseId) {
+      return false;
+    }
+    if (speechResponseIdRef.current === responseId) {
+      return false;
+    }
+    speechResponseIdRef.current = responseId;
+    subtitleDeltaSeenRef.current = false;
+    resetSpeechText();
+    return true;
+  }, []);
 
   useEffect(() => {
     setTransform(avatar.transformDefaults);
@@ -196,6 +238,8 @@ export function CallPage({
     if (finishTimeoutRef.current !== null) {
       window.clearTimeout(finishTimeoutRef.current);
     }
+    setLipFrameSink(null);
+    stopSpeechPlayback();
   }, []);
 
   useEffect(() => {
@@ -219,14 +263,13 @@ export function CallPage({
       finishTimeoutRef.current = null;
     }
     stopAudioCapture();
-    stopPlayback();
+    resetSpeechLinkState();
     if (videoRef.current) {
       stopVisionCapture(videoRef.current);
     }
     setVisionOn(false);
     setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
     setCallStatus(nextStatus);
-    setMouthOpen(0);
     interruptNextAudioRef.current = false;
     assistantStreamingRef.current = false;
     visionStartingRef.current = false;
@@ -324,7 +367,8 @@ export function CallPage({
     setRealtimeConfig(startConfig);
     setCallStatus('connecting');
     setMessages([]);
-    setMouthOpen(0);
+    resetSpeechLinkState();
+    prepareSpeechPlayback();
     if (location.pathname !== '/chat') {
       navigate('/chat');
     }
@@ -353,10 +397,7 @@ export function CallPage({
       onAudio: (data) => {
         const shouldInterrupt = interruptNextAudioRef.current;
         interruptNextAudioRef.current = false;
-        playAudioChunk(data, {
-          interrupt: shouldInterrupt,
-          onVolume: (vol) => setMouthOpen(volumeToMouthOpen(vol * 255)),
-        });
+        playSpeechAudioChunk(data, { interrupt: shouldInterrupt });
       },
       onMessage: (msg) => {
         const nextMsg = msg as GenericRealtimeInboundMessage;
@@ -377,23 +418,59 @@ export function CallPage({
           return;
         }
 
+        if (nextMsg.type === 'ai_audio_start') {
+          const startedNewResponse = beginSpeechResponse(nextMsg.responseId);
+          if (startedNewResponse || !nextMsg.responseId) {
+            interruptNextAudioRef.current = true;
+          }
+        }
+
+        if (nextMsg.type === 'ai_audio_done') {
+          if (!nextMsg.responseId || nextMsg.responseId === speechResponseIdRef.current) {
+            assistantStreamingRef.current = false;
+            subtitleDeltaSeenRef.current = false;
+          }
+        }
+
         if (nextMsg.type === 'user_subtitle') {
+          interruptSpeechPlayback();
+          resetSpeechText();
+          speechResponseIdRef.current = null;
+          subtitleDeltaSeenRef.current = false;
           interruptNextAudioRef.current = true;
           assistantStreamingRef.current = false;
         }
 
         if (nextMsg.type === 'ai_subtitle') {
-          if (!assistantStreamingRef.current) {
+          const startedNewResponse = beginSpeechResponse(nextMsg.responseId);
+          const legacyNewStream = !nextMsg.responseId && !assistantStreamingRef.current;
+          if (startedNewResponse || legacyNewStream) {
             interruptNextAudioRef.current = true;
+            if (!startedNewResponse) {
+              resetSpeechText();
+            }
+          }
+          if (typeof nextMsg.text === 'string') {
+            appendSpeechText(nextMsg.text);
+            subtitleDeltaSeenRef.current = true;
           }
           assistantStreamingRef.current = true;
         }
 
         if (nextMsg.type === 'ai_subtitle_complete') {
-          if (!assistantStreamingRef.current) {
+          const startedNewResponse = beginSpeechResponse(nextMsg.responseId);
+          const legacyNewStream = !nextMsg.responseId && !assistantStreamingRef.current;
+          if (startedNewResponse || legacyNewStream) {
             interruptNextAudioRef.current = true;
+            if (!startedNewResponse) {
+              resetSpeechText();
+            }
+          }
+          if (!subtitleDeltaSeenRef.current && typeof nextMsg.text === 'string') {
+            appendSpeechText(nextMsg.text);
           }
           assistantStreamingRef.current = false;
+          subtitleDeltaSeenRef.current = false;
         }
 
         setMessages((prev) => applyRealtimeMessage(prev, nextMsg));
@@ -429,9 +506,8 @@ export function CallPage({
     sendJson(ws, { type: 'finish' });
 
     stopAudioCapture();
-    stopPlayback();
+    resetSpeechLinkState();
     setCallStatus('idle');
-    setMouthOpen(0);
     interruptNextAudioRef.current = false;
     assistantStreamingRef.current = false;
     visionStartingRef.current = false;
@@ -481,8 +557,16 @@ export function CallPage({
               type="button"
               onClick={toggleVision}
               disabled={!wsConnected}
+              aria-label={visionOn ? '关闭视觉' : '开启视觉'}
+              title={visionOn ? '关闭视觉' : '开启视觉'}
             >
-              {visionOn ? '关闭视觉' : '开启视觉'}
+              {visionOn ? (
+                <span className="vision-eye-off-icon" aria-hidden="true">
+                  <Eye size={34} strokeWidth={2.4} />
+                </span>
+              ) : (
+                <Glasses className="vision-glasses-icon" size={35} strokeWidth={2.35} aria-hidden="true" />
+              )}
             </button>
           </div>
 
@@ -497,9 +581,10 @@ export function CallPage({
             avatar={avatar}
             expressionId={expressionId}
             expressionFile={expressionFile}
-            mouthOpen={mouthOpen}
             transform={transform}
             onTransformChange={setTransform}
+            onRuntimeReady={handleLive2DReady}
+            onRuntimeGone={handleLive2DGone}
             showStatus={false}
           />
         </div>
