@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
 import App from './App.tsx';
+import './index.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -7,20 +9,21 @@ if (!rootElement) {
 }
 
 Object.assign(document.documentElement.style, {
-  height: '100%',
-  overflow: 'hidden',
+  minHeight: '100%',
 });
 
 Object.assign(document.body.style, {
   margin: '0',
-  height: '100%',
-  overflow: 'hidden',
-  background: '#111',
+  minHeight: '100%',
+  background: '#070a0f',
 });
 
 Object.assign(rootElement.style, {
-  height: '100%',
-  overflow: 'hidden',
+  minHeight: '100%',
 });
 
-createRoot(rootElement).render(<App />);
+createRoot(rootElement).render(
+  <BrowserRouter>
+    <App />
+  </BrowserRouter>,
+);

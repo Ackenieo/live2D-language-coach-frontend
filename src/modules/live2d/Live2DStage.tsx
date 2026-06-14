@@ -19,6 +19,7 @@ type Live2DStageProps = {
   mouthOpen: number;
   transform: StageTransform;
   onTransformChange: (t: StageTransform) => void;
+  showStatus?: boolean;
 };
 
 type DragState = {
@@ -40,6 +41,7 @@ export function Live2DStage({
   mouthOpen,
   transform,
   onTransformChange,
+  showStatus = true,
 }: Live2DStageProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const runtimeRef = useRef<Awaited<ReturnType<typeof createLive2DRuntime>> | null>(null);
@@ -160,9 +162,11 @@ export function Live2DStage({
       onPointerLeave={() => { if (runtimeRef.current) resetRuntimeFocus(runtimeRef.current); }}
     >
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <div style={{ position: 'absolute', bottom: 18, right: 18, padding: '10px 14px', borderRadius: 999, background: 'rgba(10,12,16,0.65)', color: '#d7cabb', fontSize: 13 }}>
-        {status}
-      </div>
+      {showStatus ? (
+        <div style={{ position: 'absolute', bottom: 18, right: 18, padding: '10px 14px', borderRadius: 999, background: 'rgba(10,12,16,0.65)', color: '#d7cabb', fontSize: 13 }}>
+          {status}
+        </div>
+      ) : null}
     </div>
   );
 }
