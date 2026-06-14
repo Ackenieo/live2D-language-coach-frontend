@@ -85,10 +85,30 @@ button {
   transform: translateY(-1px);
 }
 
+::view-transition-old(root) {
+  animation: page-fade-out 180ms ease both;
+}
+
+::view-transition-new(root) {
+  animation: page-fade-in 220ms ease both;
+}
+
+@keyframes page-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .welcome-page {
   position: relative;
-  min-height: 100vh;
-  overflow: auto;
+  height: 100vh;
+  overflow: hidden;
   background:
     linear-gradient(90deg, rgba(5, 8, 12, 0.98) 0%, rgba(7, 10, 15, 0.95) 54%, rgba(5, 8, 12, 1) 100%),
     #070a0f;
@@ -119,13 +139,13 @@ button {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(520px, 820px) minmax(360px, 1fr);
-  align-items: end;
-  width: min(1490px, calc(100% - 144px));
+  grid-template-columns: minmax(520px, 0.7fr) minmax(360px, 0.5fr);
+  align-items: center;
+  width: min(1600px, calc(100% - 48px));
   margin: 0 auto;
   min-height: calc(100vh - 90px);
-  padding: 58px 0 20px;
-  gap: 74px;
+  padding: 16px 0 34px;
+  gap: 64px;
 }
 
 .welcome-copy {
@@ -133,7 +153,7 @@ button {
 }
 
 .welcome-kicker {
-  margin: 0 0 42px;
+  margin: 0 0 22px;
   color: #9bd8ff;
   font-family: "Times New Roman", serif;
   font-size: 22px;
@@ -144,51 +164,51 @@ button {
 
 .welcome-copy h1 {
   margin: 0;
-  max-width: 760px;
+  max-width: 100%;
   color: #edf3fb;
-  font-size: 142px;
-  font-weight: 720;
-  line-height: 0.92;
+  font-size: clamp(54px, 5.7vw, 88px);
+  font-weight: 800;
+  line-height: 1.02;
   letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .welcome-subtitle {
   max-width: 860px;
-  margin: 42px 0 0;
+  margin: 26px 0 0;
   color: #f0f4f9;
-  font-size: 36px;
-  line-height: 1.62;
+  font-size: clamp(22px, 2vw, 30px);
+  line-height: 1.45;
 }
 
 .welcome-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 22px;
-  margin-top: 36px;
+  gap: 14px;
+  margin-top: 24px;
 }
 
 .welcome-tags span {
   display: inline-flex;
   align-items: center;
-  min-height: 66px;
-  padding: 0 28px;
+  min-height: 48px;
+  padding: 0 20px;
   border: 1px solid rgba(171, 186, 205, 0.14);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.035);
   color: #b8c5d6;
-  font-size: 28px;
+  font-size: 18px;
 }
 
 .welcome-action {
-  position: fixed;
-  right: max(96px, calc((100% - 1490px) / 2));
-  bottom: 78px;
+  position: relative;
   z-index: 2;
   display: flex;
-  align-items: end;
-  justify-content: end;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: end;
   min-height: 0;
-  padding-bottom: 0;
+  padding: 0 8px 82px 0;
 }
 
 .start-talk-link,
@@ -203,14 +223,14 @@ button {
 }
 
 .start-talk-link {
-  min-height: 74px;
+  min-height: 64px;
   padding: 0;
   border: 0;
   background: transparent;
   color: #f4f5f7;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 58px;
-  font-weight: 500;
+  font-family: Georgia, "Times New Roman", "Microsoft YaHei", "PingFang SC", serif;
+  font-size: clamp(40px, 3.6vw, 56px);
+  font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
   white-space: nowrap;
@@ -219,9 +239,9 @@ button {
 
 .start-talk-arrow {
   display: inline-block;
-  margin-left: 26px;
+  margin-left: 18px;
   color: currentColor;
-  font-size: 72px;
+  font-size: 1.18em;
   line-height: 0.8;
   transform: translateY(-2px);
 }
@@ -748,46 +768,27 @@ button {
 
 @media (max-width: 1400px) {
   .welcome-hero {
-    width: min(1080px, calc(100% - 144px));
-    grid-template-columns: minmax(420px, 680px) minmax(260px, 1fr);
-    gap: 50px;
-    padding: 44px 0 56px;
+    width: min(1280px, calc(100% - 48px));
+    grid-template-columns: minmax(420px, 0.68fr) minmax(320px, 0.5fr);
+    gap: 44px;
+    padding: 8px 0 24px;
   }
 
   .welcome-kicker {
     margin-bottom: 24px;
   }
 
-  .welcome-copy h1 {
-    font-size: 96px;
-  }
-
-  .welcome-subtitle {
-    margin-top: 24px;
-    font-size: 24px;
-  }
-
-  .welcome-tags {
-    margin-top: 30px;
-  }
-
-  .welcome-tags span {
-    min-height: 50px;
-    font-size: 18px;
-  }
-
   .welcome-action {
-    right: 72px;
-    bottom: 58px;
+    justify-content: flex-end;
+    padding: 0 0 72px 0;
   }
 
   .start-talk-link {
-    font-size: 42px;
+    font-size: 38px;
   }
 
   .start-talk-arrow {
-    margin-left: 20px;
-    font-size: 56px;
+    margin-left: 14px;
   }
 }
 
@@ -827,8 +828,9 @@ button {
     grid-template-columns: 1fr;
     align-items: start;
     width: calc(100% - 104px);
-    min-height: auto;
-    padding: 56px 0 72px;
+    min-height: calc(100vh - 78px);
+    padding: 34px 0 28px;
+    gap: 28px;
   }
 
   .welcome-copy h1 {
@@ -840,10 +842,9 @@ button {
   }
 
   .welcome-action {
-    position: static;
     justify-content: flex-start;
     min-height: auto;
-    padding-bottom: 0;
+    padding: 0;
   }
 }
 
@@ -914,27 +915,31 @@ button {
 
   .welcome-hero {
     width: calc(100% - 48px);
-    padding: 42px 0 48px;
+    min-height: calc(100vh - 60px);
+    padding: 24px 0 22px;
+    gap: 20px;
   }
 
   .welcome-kicker {
-    margin-bottom: 24px;
+    margin-bottom: 14px;
     font-size: 13px;
   }
 
   .welcome-copy h1 {
     font-size: 54px;
     max-width: 100%;
+    white-space: normal;
   }
 
   .welcome-subtitle {
-    font-size: 18px;
-    line-height: 1.65;
+    margin-top: 18px;
+    font-size: 17px;
+    line-height: 1.45;
   }
 
   .welcome-tags {
     gap: 10px;
-    margin-top: 28px;
+    margin-top: 18px;
   }
 
   .welcome-tags span {
