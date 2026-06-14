@@ -7,7 +7,6 @@ import type { AuthTokens } from '../lib/auth.ts';
 import {
   defaultAvatarId,
   getAvatar,
-  listAvatars,
 } from '../modules/live2d/avatarManifest.ts';
 import type { StageTransform } from '../modules/live2d/live2dEngine.ts';
 import { inferExpression, volumeToMouthOpen } from '../modules/live2d/expressionController.ts';
@@ -46,6 +45,12 @@ function appendSystemMessage(setMessages: React.Dispatch<React.SetStateAction<Re
     type: 'system',
     content,
   }]);
+}
+
+function formatClock(totalSeconds: number) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 function applyRealtimeMessage(prev: RealtimeMessage[], msg: GenericRealtimeInboundMessage): RealtimeMessage[] {
@@ -155,7 +160,7 @@ export function CallPage({
 
   const sessionIdRef = useRef<string | null>(null);
   const finishTimeoutRef = useRef<number | null>(null);
-  const [avatarId, setAvatarId] = useState(defaultAvatarId);
+  const [avatarId] = useState(defaultAvatarId);
   const avatar = getAvatar(avatarId);
   const [transform, setTransform] = useState<StageTransform>(avatar.transformDefaults);
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
@@ -168,8 +173,10 @@ export function CallPage({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [callStatus, setCallStatus] = useState<'idle' | 'connecting' | 'connected' | 'calling' | 'error'>('idle');
   const [visionOn, setVisionOn] = useState(false);
-  const [visionThreshold, setVisionThreshold] = useState(0.9);
+  const [visionThreshold] = useState(0.9);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const manualStopRef = useRef(false);
+  const autoStartRef = useRef(false);
 
   const wsConnected = callStatus === 'connected' || callStatus === 'calling';
   const isCalling = callStatus === 'calling';
@@ -186,6 +193,21 @@ export function CallPage({
       window.clearTimeout(finishTimeoutRef.current);
     }
   }, []);
+
+  useEffect(() => {
+    if (!wsConnected) {
+      setElapsedSeconds(0);
+      return;
+    }
+
+    const startedAt = Date.now();
+    setElapsedSeconds(0);
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [wsConnected]);
 
   function cleanupCallState(nextStatus: 'idle' | 'connecting' | 'connected' | 'calling' | 'error' = 'idle') {
     if (finishTimeoutRef.current !== null) {
@@ -376,91 +398,45 @@ export function CallPage({
     });
   }
 
+  useEffect(() => {
+    const shouldAutoStart = new URLSearchParams(location.search).get('start') === '1';
+    if (!shouldAutoStart || autoStartRef.current || isCalling || isConnecting) return;
+
+    autoStartRef.current = true;
+    void startCall();
+  }, [isCalling, isConnecting, location.search]);
+
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) 360px',
-        height: '100vh',
-        overflow: 'hidden',
-        background: '#111',
-        color: '#eee',
-        fontFamily: 'system-ui, sans-serif',
-      }}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, padding: 16, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap', flex: '0 0 auto' }}>
-          <select
-            value={avatarId}
-            onChange={(e) => setAvatarId(e.target.value)}
-            style={{
-              padding: '8px 12px',
-              borderRadius: 10,
-              border: '1px solid rgba(255,255,255,0.15)',
-              background: 'rgba(255,255,255,0.05)',
-              color: '#eee',
-              fontSize: 14,
-            }}
-          >
-            {listAvatars().map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </select>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#ccc' }}>
-            语言
-            <select
-              value={realtimeConfig.lang}
-              onChange={(e) => setRealtimeConfig((prev) => ({ ...prev, lang: e.target.value as 'en' | 'zh' }))}
-              style={{
-                padding: '8px 10px',
-                borderRadius: 10,
-                border: '1px solid rgba(255,255,255,0.15)',
-                background: 'rgba(255,255,255,0.05)',
-                color: '#eee',
-                fontSize: 13,
-              }}
+    <main className="call-page">
+      <section className="call-stage-shell" aria-label="Live2D 通话舞台">
+        <div className="call-topbar">
+          <div className="call-controls">
+            <button
+              className="call-pill call-pill-end"
+              type="button"
+              onClick={isCalling || isConnecting ? stopCall : startCall}
+              disabled={isConnecting}
+              title={auth?.phone ?? ''}
             >
-              <option value="en">English</option>
-              <option value="zh">中文</option>
-            </select>
-          </label>
+              {isConnecting ? '连接中...' : isCalling ? '结束通话' : '开始通话'}
+            </button>
+            <button
+              className="call-pill call-pill-vision"
+              type="button"
+              onClick={toggleVision}
+              disabled={!wsConnected}
+            >
+              {visionOn ? '关闭视觉' : '开启视觉'}
+            </button>
+          </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#ccc' }}>
-            角色
-            <input
-              value={realtimeConfig.role}
-              onChange={(e) => setRealtimeConfig((prev) => ({ ...prev, role: e.target.value }))}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 10,
-                border: '1px solid rgba(255,255,255,0.15)',
-                background: 'rgba(255,255,255,0.05)',
-                color: '#eee',
-                fontSize: 13,
-              }}
-            />
-          </label>
-
-          <button
-            onClick={onLogout}
-            title={auth?.phone ?? ''}
-            style={{
-              marginLeft: 'auto',
-              padding: '6px 14px',
-              borderRadius: 8,
-              border: '1px solid rgba(255,255,255,0.12)',
-              background: 'rgba(255,255,255,0.05)',
-              color: '#999',
-              cursor: 'pointer',
-              fontSize: 12,
-            }}
-          >
-            退出登录
-          </button>
+          <div className="call-time" aria-label={`通话时间 ${formatClock(elapsedSeconds)}`}>
+            <span>Time</span>
+            <b>{formatClock(elapsedSeconds)}</b>
+          </div>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <div className="call-stage-card">
           <Live2DStage
             avatar={avatar}
             expressionId={expressionId}
@@ -468,59 +444,21 @@ export function CallPage({
             mouthOpen={mouthOpen}
             transform={transform}
             onTransformChange={setTransform}
+            showStatus={false}
           />
         </div>
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'center', flexWrap: 'wrap', flex: '0 0 auto' }}>
-          {!isCalling ? (
-            <button
-              onClick={startCall}
-              disabled={isConnecting}
-              style={{
-                padding: '10px 24px',
-                borderRadius: 20,
-                border: 0,
-                background: 'linear-gradient(135deg, #667eea, #764ba2)',
-                color: '#fff',
-                cursor: isConnecting ? 'progress' : 'pointer',
-                opacity: isConnecting ? 0.7 : 1,
-                fontSize: 14,
-              }}
-            >
-              {isConnecting ? '连接中...' : '开始通话'}
-            </button>
-          ) : (
-            <button onClick={stopCall} style={{ padding: '10px 24px', borderRadius: 20, border: 0, background: 'linear-gradient(135deg, #f093fb, #f5576c)', color: '#fff', cursor: 'pointer', fontSize: 14 }}>结束通话</button>
-          )}
-          {isCalling && (
-            <>
-              <button onClick={toggleVision} style={{ padding: '10px 24px', borderRadius: 20, border: 0, background: visionOn ? 'linear-gradient(135deg, #fa709a, #fee140)' : 'linear-gradient(135deg, #43e97b, #38f9d7)', color: '#111', cursor: 'pointer', fontSize: 14 }}>
-                {visionOn ? '关闭视觉' : '开启视觉'}
-              </button>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#bbb' }}>
-                相似阈值 {visionThreshold.toFixed(2)}
-                <input
-                  type="range"
-                  min="0.5"
-                  max="0.99"
-                  step="0.01"
-                  value={visionThreshold}
-                  onChange={(e) => setVisionThreshold(Number(e.target.value))}
-                />
-              </label>
-            </>
-          )}
-          <span style={{ fontSize: 12, color: wsConnected ? '#4a4' : callStatus === 'error' ? '#f88' : '#666' }}>
-            {callStatusText}
-          </span>
+        <div className={`call-connection ${wsConnected ? 'connected' : callStatus === 'error' ? 'error' : ''}`}>
+          <span aria-hidden="true" />
+          <b>{wsConnected ? 'CONNECTED' : callStatusText.toUpperCase()}</b>
         </div>
-      </div>
+      </section>
 
-      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden', borderLeft: '1px solid rgba(255,255,255,0.08)', background: 'rgba(20,22,28,0.9)' }}>
+      <aside className="call-transcript" aria-label="实时字幕">
         <ChatPanel messages={messages} />
-      </div>
+      </aside>
 
       <video ref={videoRef} autoPlay playsInline muted style={{ display: 'none' }} />
-    </div>
+    </main>
   );
 }

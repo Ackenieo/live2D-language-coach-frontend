@@ -28,7 +28,7 @@ export function WelcomePage() {
         </div>
 
         <div className="welcome-action">
-          <button className="start-talk-link" type="button" onClick={() => navigate('/chat')}>
+          <button className="start-talk-link" type="button" onClick={() => navigate('/chat?start=1')}>
             <span>Start To Talk</span>
             <span className="start-talk-arrow" aria-hidden="true">→</span>
           </button>
