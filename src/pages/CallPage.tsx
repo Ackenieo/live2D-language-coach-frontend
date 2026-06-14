@@ -173,7 +173,7 @@ export function CallPage({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [callStatus, setCallStatus] = useState<'idle' | 'connecting' | 'connected' | 'calling' | 'error'>('idle');
   const [visionOn, setVisionOn] = useState(false);
-  const [visionThreshold] = useState(0.9);
+  const [visionThreshold] = useState(0.98);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const manualStopRef = useRef(false);
   const autoStartRef = useRef(false);
@@ -250,7 +250,7 @@ export function CallPage({
     if (callStatus === 'calling') return '通话中';
     if (callStatus === 'connected') return '已连接';
     if (callStatus === 'error') return '连接异常';
-    return '未连接';
+    return 'DISCONNECTED';
   }, [callStatus]);
 
   async function updateExpressionFromText(text: string) {

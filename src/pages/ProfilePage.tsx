@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, RefreshCw, Save, Upload } from 'lucide-react';
+import { LogOut, RefreshCw, Save, Send, Smartphone, Upload } from 'lucide-react';
 import { TopNav } from '../components/TopNav.tsx';
 import { isAuthRequiredError } from '../lib/api.ts';
+import { sendSms, storeAuthTokens } from '../lib/auth.ts';
+import type { AuthTokens } from '../lib/auth.ts';
 import {
+  changeUserPhone,
   fetchUserProfile,
   updateUserProfile,
   uploadUserAvatar,
@@ -11,18 +14,29 @@ import type { UserProfile } from '../types/dashboard.ts';
 
 type ProfilePageProps = {
   onAuthRequired: () => void;
+  onAuthUpdate: (tokens: AuthTokens) => void;
   onLogout: () => void;
 };
 
 const maxAvatarSize = 5 * 1024 * 1024;
 
-export function ProfilePage({ onAuthRequired, onLogout }: ProfilePageProps) {
+function maskPhone(phone: string) {
+  return /^1[3-9]\d{9}$/.test(phone) ? `${phone.slice(0, 3)}****${phone.slice(7)}` : phone;
+}
+
+export function ProfilePage({ onAuthRequired, onAuthUpdate, onLogout }: ProfilePageProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneTimerRef = useRef<number | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [nickname, setNickname] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [phoneCode, setPhoneCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [sendingPhoneCode, setSendingPhoneCode] = useState(false);
+  const [changingPhone, setChangingPhone] = useState(false);
+  const [phoneCountdown, setPhoneCountdown] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -48,6 +62,24 @@ export function ProfilePage({ onAuthRequired, onLogout }: ProfilePageProps) {
   useEffect(() => {
     void loadProfile();
   }, []);
+
+  useEffect(() => () => {
+    if (phoneTimerRef.current !== null) {
+      window.clearInterval(phoneTimerRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!error || !profile) return undefined;
+    const timer = window.setTimeout(() => setError(''), 1800);
+    return () => window.clearTimeout(timer);
+  }, [error, profile]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = window.setTimeout(() => setNotice(''), 1800);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   async function handleSaveNickname() {
     const trimmed = nickname.trim();
@@ -107,6 +139,84 @@ export function ProfilePage({ onAuthRequired, onLogout }: ProfilePageProps) {
     }
   }
 
+  async function handleSendPhoneCode() {
+    const trimmedPhone = newPhone.trim();
+    if (!/^1[3-9]\d{9}$/.test(trimmedPhone)) {
+      setNotice('');
+      setError('请输入正确的新手机号');
+      return;
+    }
+
+    setSendingPhoneCode(true);
+    setError('');
+    setNotice('');
+    try {
+      await sendSms(trimmedPhone);
+      setNotice('验证码已发送到新手机号');
+      setPhoneCountdown(60);
+      if (phoneTimerRef.current !== null) {
+        window.clearInterval(phoneTimerRef.current);
+      }
+      phoneTimerRef.current = window.setInterval(() => {
+        setPhoneCountdown((prev) => {
+          if (prev <= 1) {
+            if (phoneTimerRef.current !== null) {
+              window.clearInterval(phoneTimerRef.current);
+              phoneTimerRef.current = null;
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : '验证码发送失败');
+    } finally {
+      setSendingPhoneCode(false);
+    }
+  }
+
+  async function handleChangePhone() {
+    const trimmedPhone = newPhone.trim();
+    const trimmedCode = phoneCode.trim();
+    if (!/^1[3-9]\d{9}$/.test(trimmedPhone)) {
+      setNotice('');
+      setError('请输入正确的新手机号');
+      return;
+    }
+    if (!trimmedCode) {
+      setNotice('');
+      setError('请输入验证码');
+      return;
+    }
+
+    setChangingPhone(true);
+    setError('');
+    setNotice('');
+    try {
+      const tokens = await changeUserPhone(trimmedPhone, trimmedCode);
+      storeAuthTokens(tokens);
+      onAuthUpdate(tokens);
+      setProfile((prev) => prev ? { ...prev, phone: maskPhone(tokens.phone) } : prev);
+      setNewPhone('');
+      setPhoneCode('');
+      setPhoneCountdown(0);
+      if (phoneTimerRef.current !== null) {
+        window.clearInterval(phoneTimerRef.current);
+        phoneTimerRef.current = null;
+      }
+      setNotice('手机号已更换');
+    } catch (changeError) {
+      if (isAuthRequiredError(changeError)) {
+        onAuthRequired();
+        return;
+      }
+      setError(changeError instanceof Error ? changeError.message : '手机号更换失败');
+    } finally {
+      setChangingPhone(false);
+    }
+  }
+
   const avatarText = (profile?.nickname || profile?.phone || 'T').slice(0, 1).toUpperCase();
 
   return (
@@ -120,7 +230,7 @@ export function ProfilePage({ onAuthRequired, onLogout }: ProfilePageProps) {
         </div>
 
         {error ? (
-          <div className="state-block error-state">
+          <div className={`state-block error-state${profile ? ' profile-feedback' : ''}`}>
             <span>{error}</span>
             {!profile ? (
               <button type="button" onClick={loadProfile}>
@@ -131,7 +241,7 @@ export function ProfilePage({ onAuthRequired, onLogout }: ProfilePageProps) {
           </div>
         ) : null}
 
-        {notice ? <div className="state-block success-state">{notice}</div> : null}
+        {notice ? <div className="state-block success-state profile-feedback">{notice}</div> : null}
 
         {loading ? <div className="state-block">正在加载用户资料...</div> : null}
 
@@ -178,6 +288,52 @@ export function ProfilePage({ onAuthRequired, onLogout }: ProfilePageProps) {
                 <span>手机号</span>
                 <input value={profile.phone || '-'} readOnly />
               </label>
+
+              <div className="profile-phone-card" aria-label="更改手机号">
+                <label>
+                  <span>新手机号</span>
+                  <input
+                    type="tel"
+                    value={newPhone}
+                    onChange={(event) => setNewPhone(event.target.value.replace(/\D/g, '').slice(0, 11))}
+                    maxLength={11}
+                    placeholder="请输入新手机号"
+                    autoComplete="tel"
+                  />
+                </label>
+
+                <label>
+                  <span>验证码</span>
+                  <div className="profile-code-row">
+                    <input
+                      value={phoneCode}
+                      onChange={(event) => setPhoneCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                      maxLength={6}
+                      placeholder="请输入验证码"
+                      inputMode="numeric"
+                    />
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={handleSendPhoneCode}
+                      disabled={sendingPhoneCode || phoneCountdown > 0 || changingPhone}
+                    >
+                      <Send size={16} aria-hidden="true" />
+                      {sendingPhoneCode ? '发送中' : phoneCountdown > 0 ? `${phoneCountdown}s` : '获取验证码'}
+                    </button>
+                  </div>
+                </label>
+
+                <button
+                  className="primary-action"
+                  type="button"
+                  onClick={handleChangePhone}
+                  disabled={changingPhone}
+                >
+                  <Smartphone size={16} aria-hidden="true" />
+                  {changingPhone ? '更换中...' : '更改手机号'}
+                </button>
+              </div>
 
               <button className="secondary-button logout-button" type="button" onClick={onLogout}>
                 <LogOut size={16} aria-hidden="true" />

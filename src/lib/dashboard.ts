@@ -1,4 +1,5 @@
 import { fetchWithAuth } from './api.ts';
+import type { AuthTokens } from './auth.ts';
 import type {
   ChatHistoryData,
   LeaderboardData,
@@ -26,6 +27,14 @@ export function updateUserProfile(nickname: string) {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ nickname }),
+  });
+}
+
+export function changeUserPhone(newPhone: string, code: string) {
+  return fetchWithAuth<AuthTokens>('/api/user/phone', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ newPhone, code }),
   });
 }
 

@@ -517,6 +517,24 @@ button {
   color: #aaf0d0;
 }
 
+.profile-feedback {
+  max-height: 112px;
+  overflow: hidden;
+  animation: feedback-dismiss 300ms ease 1500ms forwards;
+}
+
+@keyframes feedback-dismiss {
+  to {
+    max-height: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
 .state-block button,
 .secondary-button,
 .primary-action {
@@ -690,6 +708,26 @@ button {
 
 .profile-fields input:focus {
   border-color: rgba(133, 199, 244, 0.52);
+}
+
+.profile-phone-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid rgba(190, 204, 224, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.profile-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.profile-code-row .secondary-button {
+  min-width: 128px;
+  white-space: nowrap;
 }
 
 .logout-button {
@@ -930,5 +968,13 @@ button {
 
   .leaderboard-row {
     gap: 10px;
+  }
+
+  .profile-code-row {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-code-row .secondary-button {
+    width: 100%;
   }
 }

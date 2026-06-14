@@ -87,6 +87,10 @@ export function getStoredAuth(): AuthTokens | null {
   return loadTokens();
 }
 
+export function storeAuthTokens(tokens: AuthTokens) {
+  saveTokens(tokens);
+}
+
 export function logout() {
   clearTokens();
 }

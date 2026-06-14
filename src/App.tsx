@@ -40,6 +40,10 @@ function AppShell() {
     navigate(from || '/welcome', { replace: true });
   }
 
+  function handleAuthUpdate(tokens: AuthTokens) {
+    setAuth(tokens);
+  }
+
   const handleLogout = useCallback(() => {
     doLogout();
     setAuth(null);
@@ -99,7 +103,11 @@ function AppShell() {
         path="/profile"
         element={(
           <ProtectedRoute isLoggedIn={isLoggedIn}>
-            <ProfilePage onAuthRequired={handleAuthRequired} onLogout={handleLogout} />
+            <ProfilePage
+              onAuthRequired={handleAuthRequired}
+              onAuthUpdate={handleAuthUpdate}
+              onLogout={handleLogout}
+            />
           </ProtectedRoute>
         )}
       />
