@@ -120,6 +120,7 @@ button {
   content: "";
   position: fixed;
   inset: 0;
+  z-index: 0;
   pointer-events: none;
 }
 
@@ -135,9 +136,84 @@ button {
   background: linear-gradient(180deg, rgba(5, 8, 12, 0.18), rgba(5, 8, 12, 0.68));
 }
 
+.welcome-floating-blocks {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.welcome-floating-blocks span {
+  position: absolute;
+  left: var(--x);
+  bottom: -72px;
+  width: var(--size);
+  height: var(--size);
+  border: 1px solid rgba(180, 226, 255, 0.48);
+  border-radius: 5px;
+  background: rgba(120, 205, 255, 0.12);
+  box-shadow:
+    0 0 16px rgba(108, 199, 255, 0.38),
+    0 0 34px rgba(108, 199, 255, 0.18),
+    inset 0 0 12px rgba(209, 241, 255, 0.22);
+  opacity: 0;
+  animation: welcome-float-block var(--duration) linear infinite;
+  animation-delay: var(--delay);
+  transform: translate3d(0, 0, 0) rotate(var(--rotate));
+}
+
+.welcome-floating-blocks span:nth-child(1) { --x: 5%; --size: 18px; --duration: 8.8s; --delay: -1.4s; --drift: 36px; --rise: -112vh; --rotate: 8deg; }
+.welcome-floating-blocks span:nth-child(2) { --x: 11%; --size: 11px; --duration: 7.2s; --delay: -5.6s; --drift: -28px; --rise: -104vh; --rotate: 28deg; }
+.welcome-floating-blocks span:nth-child(3) { --x: 16%; --size: 26px; --duration: 10.5s; --delay: -3.1s; --drift: 54px; --rise: -120vh; --rotate: -14deg; }
+.welcome-floating-blocks span:nth-child(4) { --x: 22%; --size: 14px; --duration: 6.8s; --delay: -0.8s; --drift: -42px; --rise: -106vh; --rotate: 18deg; }
+.welcome-floating-blocks span:nth-child(5) { --x: 28%; --size: 21px; --duration: 9.4s; --delay: -6.7s; --drift: 32px; --rise: -116vh; --rotate: -24deg; }
+.welcome-floating-blocks span:nth-child(6) { --x: 34%; --size: 10px; --duration: 7.9s; --delay: -2.2s; --drift: -22px; --rise: -108vh; --rotate: 38deg; }
+.welcome-floating-blocks span:nth-child(7) { --x: 39%; --size: 30px; --duration: 11.2s; --delay: -8.3s; --drift: 58px; --rise: -124vh; --rotate: 6deg; }
+.welcome-floating-blocks span:nth-child(8) { --x: 45%; --size: 16px; --duration: 7.4s; --delay: -4.2s; --drift: -34px; --rise: -103vh; --rotate: -32deg; }
+.welcome-floating-blocks span:nth-child(9) { --x: 50%; --size: 23px; --duration: 10.1s; --delay: -1.7s; --drift: 46px; --rise: -118vh; --rotate: 22deg; }
+.welcome-floating-blocks span:nth-child(10) { --x: 56%; --size: 12px; --duration: 6.9s; --delay: -5.1s; --drift: -18px; --rise: -101vh; --rotate: -10deg; }
+.welcome-floating-blocks span:nth-child(11) { --x: 61%; --size: 28px; --duration: 12s; --delay: -9.4s; --drift: 62px; --rise: -128vh; --rotate: 34deg; }
+.welcome-floating-blocks span:nth-child(12) { --x: 67%; --size: 15px; --duration: 8.1s; --delay: -2.8s; --drift: -48px; --rise: -110vh; --rotate: -20deg; }
+.welcome-floating-blocks span:nth-child(13) { --x: 72%; --size: 20px; --duration: 9.7s; --delay: -6.1s; --drift: 38px; --rise: -115vh; --rotate: 12deg; }
+.welcome-floating-blocks span:nth-child(14) { --x: 78%; --size: 13px; --duration: 7.1s; --delay: -0.3s; --drift: -30px; --rise: -102vh; --rotate: 42deg; }
+.welcome-floating-blocks span:nth-child(15) { --x: 84%; --size: 25px; --duration: 10.8s; --delay: -7.8s; --drift: 50px; --rise: -122vh; --rotate: -26deg; }
+.welcome-floating-blocks span:nth-child(16) { --x: 91%; --size: 17px; --duration: 8.5s; --delay: -3.5s; --drift: -40px; --rise: -111vh; --rotate: 16deg; }
+.welcome-floating-blocks span:nth-child(17) { --x: 7%; --size: 24px; --duration: 11.6s; --delay: -9.9s; --drift: -52px; --rise: -126vh; --rotate: -8deg; }
+.welcome-floating-blocks span:nth-child(18) { --x: 18%; --size: 12px; --duration: 7.7s; --delay: -4.9s; --drift: 24px; --rise: -107vh; --rotate: 31deg; }
+.welcome-floating-blocks span:nth-child(19) { --x: 31%; --size: 19px; --duration: 9.1s; --delay: -1.1s; --drift: -36px; --rise: -114vh; --rotate: -18deg; }
+.welcome-floating-blocks span:nth-child(20) { --x: 43%; --size: 10px; --duration: 6.6s; --delay: -5.8s; --drift: 20px; --rise: -99vh; --rotate: 46deg; }
+.welcome-floating-blocks span:nth-child(21) { --x: 53%; --size: 27px; --duration: 12.4s; --delay: -10.7s; --drift: -60px; --rise: -130vh; --rotate: 3deg; }
+.welcome-floating-blocks span:nth-child(22) { --x: 64%; --size: 14px; --duration: 7.6s; --delay: -2.4s; --drift: 30px; --rise: -105vh; --rotate: -36deg; }
+.welcome-floating-blocks span:nth-child(23) { --x: 74%; --size: 22px; --duration: 10.3s; --delay: -6.9s; --drift: -44px; --rise: -119vh; --rotate: 24deg; }
+.welcome-floating-blocks span:nth-child(24) { --x: 88%; --size: 11px; --duration: 7s; --delay: -4.4s; --drift: 26px; --rise: -104vh; --rotate: -12deg; }
+.welcome-floating-blocks span:nth-child(25) { --x: 2%; --size: 15px; --duration: 8.3s; --delay: -6.2s; --drift: 48px; --rise: -109vh; --rotate: 40deg; }
+.welcome-floating-blocks span:nth-child(26) { --x: 25%; --size: 29px; --duration: 12.8s; --delay: -11.5s; --drift: -64px; --rise: -132vh; --rotate: -28deg; }
+.welcome-floating-blocks span:nth-child(27) { --x: 48%; --size: 13px; --duration: 6.7s; --delay: -1.9s; --drift: 22px; --rise: -100vh; --rotate: 15deg; }
+.welcome-floating-blocks span:nth-child(28) { --x: 69%; --size: 18px; --duration: 8.9s; --delay: -7.1s; --drift: -26px; --rise: -112vh; --rotate: -44deg; }
+.welcome-floating-blocks span:nth-child(29) { --x: 81%; --size: 31px; --duration: 13.2s; --delay: -12s; --drift: 70px; --rise: -134vh; --rotate: 9deg; }
+.welcome-floating-blocks span:nth-child(30) { --x: 96%; --size: 12px; --duration: 7.3s; --delay: -3.8s; --drift: -38px; --rise: -106vh; --rotate: 33deg; }
+
+@keyframes welcome-float-block {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(var(--rotate)) scale(0.68);
+  }
+  12% {
+    opacity: 0.82;
+  }
+  68% {
+    opacity: 0.54;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift), var(--rise), 0) rotate(calc(var(--rotate) + 110deg)) scale(1.04);
+  }
+}
+
 .welcome-hero {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(520px, 0.7fr) minmax(360px, 0.5fr);
   align-items: center;

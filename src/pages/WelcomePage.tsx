@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { TopNav } from '../components/TopNav.tsx';
 
+const floatingBlocks = Array.from({ length: 30 }, (_, index) => index);
+
 const capabilityTags = ['实时口语指导', '实时字幕记录', '发音评分反馈'];
 
 export function WelcomePage() {
@@ -9,6 +11,11 @@ export function WelcomePage() {
   return (
     <main className="welcome-page">
       <TopNav />
+      <div className="welcome-floating-blocks" aria-hidden="true">
+        {floatingBlocks.map((block) => (
+          <span key={block} />
+        ))}
+      </div>
 
       <section className="welcome-hero" aria-labelledby="welcome-title">
         <div className="welcome-copy">
