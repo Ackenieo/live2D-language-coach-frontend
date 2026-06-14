@@ -15,6 +15,16 @@ export type StageTransform = {
   offsetY: number;
 };
 
+export type LipParamId =
+  | 'ParamMouthOpenY'
+  | 'ParamJawOpen'
+  | 'ParamMouthForm'
+  | 'ParamMouthpucker'
+  | 'ParamMouthShrug'
+  | 'ParamMouthX';
+
+export type LipFrameParams = Partial<Record<LipParamId, number>>;
+
 type RuntimeState = {
   model: Live2DModel;
   app: PIXI.Application;
@@ -39,6 +49,17 @@ type CubismCoreModel = {
 type FocusControllerLike = {
   focus(x: number, y: number, instant?: boolean): void;
 };
+
+const LIP_PARAM_LIMITS: Record<LipParamId, [number, number]> = {
+  ParamMouthOpenY: [0, 1],
+  ParamJawOpen: [0, 1],
+  ParamMouthForm: [-1, 1],
+  ParamMouthpucker: [-1, 1],
+  ParamMouthShrug: [0, 1],
+  ParamMouthX: [-1, 1],
+};
+
+const LIP_PARAM_IDS = Object.keys(LIP_PARAM_LIMITS) as LipParamId[];
 
 function getCoreModel(runtime: RuntimeState) {
   return runtime.model.internalModel.coreModel as CubismCoreModel;
@@ -123,6 +144,10 @@ function fitModel(runtime: RuntimeState, container: HTMLElement, transform?: Sta
   runtime.currentTransform = t;
 }
 
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max);
+}
+
 export function resizeRuntime(runtime: RuntimeState, container: HTMLElement) {
   fitModel(runtime, container);
 }
@@ -136,9 +161,20 @@ export function setParameter(runtime: RuntimeState, paramId: string, value: numb
   getCoreModel(runtime).setParameterValueById(paramId, value, 1);
 }
 
+export function setLipFrame(runtime: RuntimeState, params: LipFrameParams) {
+  for (const paramId of LIP_PARAM_IDS) {
+    const value = params[paramId];
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      continue;
+    }
+    const [min, max] = LIP_PARAM_LIMITS[paramId];
+    setParameter(runtime, paramId, clamp(value, min, max));
+  }
+}
+
 /** 设置嘴型开合度 */
 export function setMouthOpen(runtime: RuntimeState, value: number) {
-  setParameter(runtime, 'ParamMouthOpenY', value);
+  setLipFrame(runtime, { ParamMouthOpenY: value });
 }
 
 /** 设置表情（应用 .exp3.json 文件） */

@@ -25,4 +25,10 @@ dist-ssr
 
 # Other
 .env
-doc/
+doc/*
+!doc/api/
+doc/api/*
+!doc/api/api-reference.md
+!doc/designed/
+doc/designed/*
+!doc/designed/speech-link.md
