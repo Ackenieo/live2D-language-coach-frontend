@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { RealtimeMessage } from '../../App.tsx';
+import type { RealtimeMessage } from '../../types/session.ts';
 
 type ChatPanelProps = {
   messages: RealtimeMessage[];
