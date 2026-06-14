@@ -23,6 +23,7 @@ import {
   stopPlayback,
 } from '../modules/media/useAudioCapture.ts';
 import {
+  isVisionActive,
   startVisionCapture,
   stopVisionCapture,
 } from '../modules/media/useVisionCapture.ts';
@@ -167,7 +168,7 @@ export function CallPage({
   const [expressionId, setExpressionId] = useState('neutral');
   const [expressionFile, setExpressionFile] = useState('');
   const [mouthOpen, setMouthOpen] = useState(0);
-  const [realtimeConfig, setRealtimeConfig] = useState<RealtimeConfig>({ lang: 'en', role: 'English Coach', vision: 'off' });
+  const [realtimeConfig, setRealtimeConfig] = useState<RealtimeConfig>({ lang: 'en', role: 'English Coach', vision: 'on' });
 
   const wsRef = useRef<WebSocket | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -179,6 +180,7 @@ export function CallPage({
   const autoStartRef = useRef(false);
   const interruptNextAudioRef = useRef(false);
   const assistantStreamingRef = useRef(false);
+  const visionStartingRef = useRef(false);
 
   const wsConnected = callStatus === 'connected' || callStatus === 'calling';
   const isCalling = callStatus === 'calling';
@@ -227,6 +229,7 @@ export function CallPage({
     setMouthOpen(0);
     interruptNextAudioRef.current = false;
     assistantStreamingRef.current = false;
+    visionStartingRef.current = false;
     wsRef.current = null;
   }
 
@@ -237,6 +240,49 @@ export function CallPage({
       role: config.role,
       vision: config.vision,
     });
+  }
+
+  function enableVisionMode(ws: WebSocket | null = wsRef.current, config = realtimeConfig) {
+    if (!videoRef.current || !ws || ws.readyState !== WebSocket.OPEN || visionStartingRef.current || visionOn || isVisionActive()) return;
+
+    const videoElement = videoRef.current;
+    visionStartingRef.current = true;
+    void startVisionCapture(
+      videoElement,
+      (base64) => {
+        sendJson(wsRef.current, { type: 'screenshot', image: base64 });
+      },
+      { similarityThreshold: visionThreshold },
+    ).then(() => {
+      if (manualStopRef.current || wsRef.current !== ws) {
+        stopVisionCapture(videoElement);
+        return;
+      }
+      setVisionOn(true);
+      const nextConfig = { ...config, vision: 'on' as const };
+      setRealtimeConfig(nextConfig);
+      sendRealtimeConfig(wsRef.current, nextConfig);
+    }).catch((error) => {
+      console.error(error);
+      appendSystemMessage(setMessages, '无法获取摄像头权限');
+      setVisionOn(false);
+      const nextConfig = { ...config, vision: 'off' as const };
+      setRealtimeConfig(nextConfig);
+      sendRealtimeConfig(wsRef.current, nextConfig);
+    }).finally(() => {
+      visionStartingRef.current = false;
+    });
+  }
+
+  function disableVisionMode(ws: WebSocket | null = wsRef.current, config = realtimeConfig) {
+    if (videoRef.current) {
+      stopVisionCapture(videoRef.current);
+    }
+    visionStartingRef.current = false;
+    setVisionOn(false);
+    const nextConfig = { ...config, vision: 'off' as const };
+    setRealtimeConfig(nextConfig);
+    sendRealtimeConfig(ws, nextConfig);
   }
 
   useEffect(() => {
@@ -273,6 +319,9 @@ export function CallPage({
     manualStopRef.current = false;
     interruptNextAudioRef.current = false;
     assistantStreamingRef.current = false;
+    visionStartingRef.current = false;
+    const startConfig = { ...realtimeConfig, vision: 'on' as const };
+    setRealtimeConfig(startConfig);
     setCallStatus('connecting');
     setMessages([]);
     setMouthOpen(0);
@@ -284,9 +333,10 @@ export function CallPage({
       onOpen: () => {
         wsRef.current = ws;
         setCallStatus('connected');
-        sendRealtimeConfig(ws);
+        sendRealtimeConfig(ws, startConfig);
         sendJson(ws, { type: 'start' });
         setCallStatus('calling');
+        enableVisionMode(ws, startConfig);
       },
       onClose: () => {
         const wasUnexpected = !manualStopRef.current;
@@ -373,14 +423,9 @@ export function CallPage({
     if (!wsRef.current && !isCalling && !isConnecting) return;
 
     manualStopRef.current = true;
-    if (videoRef.current) {
-      stopVisionCapture(videoRef.current);
-    }
-    setVisionOn(false);
-    setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
 
     const ws = wsRef.current;
-    sendJson(ws, { type: 'config', lang: realtimeConfig.lang, role: realtimeConfig.role, vision: 'off' });
+    disableVisionMode(ws);
     sendJson(ws, { type: 'finish' });
 
     stopAudioCapture();
@@ -389,6 +434,7 @@ export function CallPage({
     setMouthOpen(0);
     interruptNextAudioRef.current = false;
     assistantStreamingRef.current = false;
+    visionStartingRef.current = false;
 
     finishTimeoutRef.current = window.setTimeout(() => {
       closeWs(ws);
@@ -401,31 +447,11 @@ export function CallPage({
     if (!videoRef.current || !wsRef.current || !wsConnected) return;
 
     if (visionOn) {
-      stopVisionCapture(videoRef.current);
-      setVisionOn(false);
-      const nextConfig = { ...realtimeConfig, vision: 'off' as const };
-      setRealtimeConfig(nextConfig);
-      sendRealtimeConfig(wsRef.current, nextConfig);
+      disableVisionMode();
       return;
     }
 
-    void startVisionCapture(
-      videoRef.current,
-      (base64) => {
-        sendJson(wsRef.current, { type: 'screenshot', image: base64 });
-      },
-      { similarityThreshold: visionThreshold },
-    ).then(() => {
-      setVisionOn(true);
-      const nextConfig = { ...realtimeConfig, vision: 'on' as const };
-      setRealtimeConfig(nextConfig);
-      sendRealtimeConfig(wsRef.current, nextConfig);
-    }).catch((error) => {
-      console.error(error);
-      appendSystemMessage(setMessages, '无法获取摄像头权限');
-      setVisionOn(false);
-      setRealtimeConfig((prev) => ({ ...prev, vision: 'off' }));
-    });
+    enableVisionMode();
   }
 
   useEffect(() => {
